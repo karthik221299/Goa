@@ -1,0 +1,118 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-serif: "Lora", Georgia, serif;
+  --font-script: "Caveat", cursive;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-serif);
+    background-color: #FBF7F0;
+    color: #2A2420;
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .font-script {
+    font-family: var(--font-script);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cotton stationery paper texture */
+.paper-grain {
+  background-color: #FBF7F0;
+  background-image:
+    radial-gradient(rgba(94, 140, 154, 0.04) 1px, transparent 0),
+    radial-gradient(rgba(196, 107, 77, 0.03) 1px, transparent 0);
+  background-size: 22px 22px;
+  background-position: 0 0, 11px 11px;
+}
+
+/* Soft linen postcard surface */
+.postcard-surface {
+  background-color: #FFFDF8;
+  box-shadow: 0 12px 32px rgba(42, 36, 32, 0.07);
+  border: 1px solid rgba(42, 36, 32, 0.09);
+}
+
+/* Subtle archival washi tape */
+.washi-tape {
+  background-color: rgba(243, 221, 164, 0.72);
+  border-left: 1px dashed rgba(140, 109, 63, 0.25);
+  border-right: 1px dashed rgba(140, 109, 63, 0.25);
+  box-shadow: 0 2px 6px rgba(42, 36, 32, 0.08);
+}
+
+/* Google Sign-In official button styling */
+.gsi-material-button {
+  user-select: none;
+  appearance: none;
+  background-color: #ffffff;
+  border: 1px solid #747775;
+  border-radius: 9999px;
+  box-sizing: border-box;
+  color: #1f1f1f;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  height: 44px;
+  letter-spacing: 0.15px;
+  outline: none;
+  overflow: hidden;
+  padding: 0 18px;
+  position: relative;
+  text-align: center;
+  transition: background-color 0.2s, box-shadow 0.2s;
+  vertical-align: middle;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gsi-material-button:hover {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  background-color: #f8fafc;
+}
+
+.gsi-material-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.gsi-material-button-content-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gsi-material-button-icon {
+  height: 18px;
+  width: 18px;
+  min-width: 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

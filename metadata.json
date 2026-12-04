@@ -1,0 +1,6 @@
+{
+  "name": "GOA.exe — THE GREAT ESCAPE OF SIX IDIOTS",
+  "description": "An immersive, hilarious, interactive cartoon adventure starring six real friends going to Goa.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
