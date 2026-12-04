@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { User } from 'firebase/auth';
 import {
@@ -11,16 +11,23 @@ import {
   ExternalLink,
   LogOut,
   Info,
+  RefreshCw,
 } from 'lucide-react';
 import { FRIENDS } from '../data/tripData';
 import { GoaMemory } from '../types';
 import {
+  DEFAULT_SHARED_FOLDER_ID,
+  DEFAULT_SHARED_FOLDER_URL,
+  DriveMediaItem,
+  fetchDriveMediaObjectUrl,
   initDriveAuth,
   isGoogleAuthConfigured,
+  listDriveFolderMedia,
   openDriveFolderPicker,
   PickedDriveFolder,
   signInWithGoogleDrive,
   signOutGoogleDrive,
+  trashDriveFile,
   uploadFileToGoogleDrive,
 } from '../utils/driveService';
 import {
@@ -31,8 +38,14 @@ import {
 } from '../utils/memoryStorage';
 
 export const MemoryVaultSection: React.FC = () => {
-  const [memories, setMemories] = useState<GoaMemory[]>([]);
+  const [localMemories, setLocalMemories] = useState<GoaMemory[]>([]);
+  const [driveMemories, setDriveMemories] = useState<GoaMemory[]>([]);
   const [loadingMemories, setLoadingMemories] = useState(true);
+  const [loadingDrive, setLoadingDrive] = useState(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
+
+  // Track Drive media blob URLs for clean revocation on refresh/unmount
+  const blobUrlsRef = useRef<string[]>([]);
 
   // Upload form state
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -45,22 +58,76 @@ export const MemoryVaultSection: React.FC = () => {
     text: string;
   } | null>(null);
 
-  // Google Drive Auth & Picker state (access token strictly in React state / memory, never localStorage)
+  // Google Drive Auth & Folder state (access token strictly in React state / memory, never localStorage)
   const [googleUser, setGoogleUser] = useState<User | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
-  const [selectedFolder, setSelectedFolder] = useState<PickedDriveFolder | null>(null);
-  const [uploadToDrive, setUploadToDrive] = useState(false);
+  const [selectedFolder, setSelectedFolder] = useState<PickedDriveFolder>({
+    id: DEFAULT_SHARED_FOLDER_ID,
+    name: 'Goa Shared Trip Album',
+  });
+  const [uploadToDrive, setUploadToDrive] = useState(true);
   const [showSetupGuide, setShowSetupGuide] = useState(false);
 
   // Explicit delete confirmation dialog state
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDeleteMem, setConfirmDeleteMem] = useState<GoaMemory | null>(null);
+  const [deletingDriveFile, setDeletingDriveFile] = useState(false);
+
+  const revokeDriveBlobs = () => {
+    blobUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    blobUrlsRef.current = [];
+  };
+
+  const loadFolderFromDrive = useCallback(async (token: string, folderId: string) => {
+    setLoadingDrive(true);
+    setDriveError(null);
+    try {
+      const items: DriveMediaItem[] = await listDriveFolderMedia(token, folderId);
+      const nextBlobs: string[] = [];
+
+      const hydrated: GoaMemory[] = await Promise.all(
+        items.map(async (item) => {
+          let mediaUrl = '';
+          try {
+            mediaUrl = await fetchDriveMediaObjectUrl(token, item.id);
+            nextBlobs.push(mediaUrl);
+          } catch {
+            mediaUrl = '';
+          }
+          return {
+            id: `drive-${item.id}`,
+            title: item.name.replace(/\.[^.]+$/, ''),
+            caption: item.caption,
+            author: item.author,
+            mediaType: item.mediaType,
+            dataUrl: mediaUrl,
+            createdAt: item.createdTime,
+            driveFileId: item.id,
+            driveWebViewLink:
+              item.webViewLink || `https://drive.google.com/file/d/${item.id}/view`,
+          };
+        })
+      );
+
+      revokeDriveBlobs();
+      blobUrlsRef.current = nextBlobs;
+      setDriveMemories(hydrated);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Could not read the shared Google Drive folder.';
+      setDriveError(msg);
+    } finally {
+      setLoadingDrive(false);
+    }
+  }, []);
 
   useEffect(() => {
     let mounted = true;
     loadMemoriesFromDB().then((loaded) => {
       if (mounted) {
-        setMemories(loaded);
+        setLocalMemories(loaded);
         setLoadingMemories(false);
       }
     });
@@ -70,26 +137,46 @@ export const MemoryVaultSection: React.FC = () => {
         if (!mounted) return;
         setGoogleUser(user);
         setAccessToken(token);
+        setUploadToDrive(true);
       },
       () => {
         if (!mounted) return;
         setGoogleUser(null);
         setAccessToken(null);
-        setUploadToDrive(false);
+        setDriveMemories([]);
+        revokeDriveBlobs();
       }
     );
 
     return () => {
       mounted = false;
       unsub();
+      revokeDriveBlobs();
     };
   }, []);
+
+  useEffect(() => {
+    if (accessToken && selectedFolder?.id) {
+      void loadFolderFromDrive(accessToken, selectedFolder.id);
+    }
+  }, [accessToken, selectedFolder.id, loadFolderFromDrive]);
 
   useEffect(() => {
     return () => {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
   }, [previewUrl]);
+
+  // Merge Drive folder photos & local-only snapshots cleanly without duplicate driveFileIds
+  const memories = useMemo(() => {
+    const driveIds = new Set(driveMemories.map((d) => d.driveFileId).filter(Boolean));
+    const localOnly = localMemories.filter(
+      (m) => !m.driveFileId || !driveIds.has(m.driveFileId)
+    );
+    return [...driveMemories, ...localOnly].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }, [driveMemories, localMemories]);
 
   const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -103,6 +190,7 @@ export const MemoryVaultSection: React.FC = () => {
   const handleGoogleSignIn = async () => {
     setSigningIn(true);
     setUploadStatus(null);
+    setDriveError(null);
     try {
       const { user, accessToken: token } = await signInWithGoogleDrive();
       setGoogleUser(user);
@@ -110,7 +198,7 @@ export const MemoryVaultSection: React.FC = () => {
       setUploadToDrive(true);
       setUploadStatus({
         type: 'info',
-        text: `Signed in as ${user.email || 'Google user'}. Choose a Drive folder or upload directly.`,
+        text: `Connected as ${user.email || 'Google user'}. Loading shared Goa folder...`,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
@@ -124,8 +212,9 @@ export const MemoryVaultSection: React.FC = () => {
     await signOutGoogleDrive();
     setGoogleUser(null);
     setAccessToken(null);
-    setSelectedFolder(null);
-    setUploadToDrive(false);
+    setDriveMemories([]);
+    revokeDriveBlobs();
+    setDriveError(null);
   };
 
   const handlePickFolder = async () => {
@@ -143,6 +232,13 @@ export const MemoryVaultSection: React.FC = () => {
     }
   };
 
+  const handleResetDefaultFolder = () => {
+    setSelectedFolder({
+      id: DEFAULT_SHARED_FOLDER_ID,
+      name: 'Goa Shared Trip Album',
+    });
+  };
+
   const handleSaveMemory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFile) {
@@ -157,25 +253,24 @@ export const MemoryVaultSection: React.FC = () => {
       let driveFileId: string | undefined;
       let driveWebViewLink: string | undefined;
 
-      if (uploadToDrive) {
-        if (!accessToken) {
-          throw new Error('Sign in with Google before uploading to Google Drive.');
-        }
+      if (uploadToDrive && accessToken) {
         const driveRes = await uploadFileToGoogleDrive(
           accessToken,
           selectedFile,
-          selectedFolder?.id || null,
-          caption
+          selectedFolder.id,
+          caption,
+          author
         );
         driveFileId = driveRes.id;
-        driveWebViewLink = driveRes.webViewLink;
+        driveWebViewLink =
+          driveRes.webViewLink || `https://drive.google.com/file/d/${driveRes.id}/view`;
       }
 
       const dataUrl = await fileToDataUrl(selectedFile);
       const isVideo = selectedFile.type.startsWith('video/');
 
       const newMemory: GoaMemory = {
-        id: `mem-${Date.now()}`,
+        id: driveFileId ? `drive-${driveFileId}` : `mem-${Date.now()}`,
         title: selectedFile.name.replace(/\.[^.]+$/, ''),
         caption: caption.trim() || 'Captured somewhere along the Goa coast.',
         author,
@@ -186,8 +281,13 @@ export const MemoryVaultSection: React.FC = () => {
         driveWebViewLink,
       };
 
-      await saveMemoryToDB(newMemory);
-      setMemories((prev) => [newMemory, ...prev]);
+      if (!driveFileId) {
+        await saveMemoryToDB(newMemory);
+        setLocalMemories((prev) => [newMemory, ...prev]);
+      } else if (accessToken) {
+        // Immediately refresh Drive folder gallery so the newly uploaded photo appears synced
+        await loadFolderFromDrive(accessToken, selectedFolder.id);
+      }
 
       setSelectedFile(null);
       if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -197,8 +297,8 @@ export const MemoryVaultSection: React.FC = () => {
       setUploadStatus({
         type: 'success',
         text: driveFileId
-          ? `Uploaded to Google Drive${selectedFolder ? ` (${selectedFolder.name})` : ''} and saved to your scrapbook.`
-          : 'Saved locally to your browser scrapbook.',
+          ? `Uploaded directly to Google Drive (${selectedFolder.name}) for all six friends.`
+          : 'Saved as a local scrapbook preview in this browser (sign in with Google to save to the shared Drive folder).',
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Upload failed.';
@@ -208,11 +308,33 @@ export const MemoryVaultSection: React.FC = () => {
     }
   };
 
-  const confirmDelete = async () => {
-    if (!confirmDeleteId) return;
-    await deleteMemoryFromDB(confirmDeleteId);
-    setMemories((prev) => prev.filter((m) => m.id !== confirmDeleteId));
-    setConfirmDeleteId(null);
+  const confirmLocalDeleteOnly = async () => {
+    if (!confirmDeleteMem) return;
+    await deleteMemoryFromDB(confirmDeleteMem.id);
+    setLocalMemories((prev) => prev.filter((m) => m.id !== confirmDeleteMem.id));
+    setConfirmDeleteMem(null);
+  };
+
+  const confirmDeleteWithDrive = async () => {
+    if (!confirmDeleteMem) return;
+    setDeletingDriveFile(true);
+    try {
+      if (confirmDeleteMem.driveFileId && accessToken) {
+        await trashDriveFile(accessToken, confirmDeleteMem.driveFileId);
+        setDriveMemories((prev) =>
+          prev.filter((m) => m.driveFileId !== confirmDeleteMem.driveFileId)
+        );
+      }
+      await deleteMemoryFromDB(confirmDeleteMem.id);
+      setLocalMemories((prev) => prev.filter((m) => m.id !== confirmDeleteMem.id));
+      setConfirmDeleteMem(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not remove file from Drive.';
+      setUploadStatus({ type: 'error', text: msg });
+      setConfirmDeleteMem(null);
+    } finally {
+      setDeletingDriveFile(false);
+    }
   };
 
   const formatIST = (iso: string) => {
@@ -228,54 +350,98 @@ export const MemoryVaultSection: React.FC = () => {
   };
 
   return (
-    <section id="memories" className="py-20 px-5 sm:px-8 border-t border-[#2A2420]/10 bg-[#FBF7F0] paper-grain">
+    <section
+      id="memories"
+      className="py-16 sm:py-20 px-4 sm:px-8 border-t border-[#2A2420]/10 bg-[#FBF7F0] paper-grain"
+    >
       <div className="max-w-4xl mx-auto">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10 pb-6 border-b border-[#2A2420]/12">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8 pb-5 border-b border-[#2A2420]/12">
           <div>
             <p className="font-sans text-[11px] uppercase tracking-[0.24em] text-[#5E8C9A] font-medium">
-              Scrapbook &amp; Archive
+              Shared Google Drive Album
             </p>
             <h2 className="font-display text-4xl sm:text-5xl font-semibold text-[#2A2420] leading-tight mt-1 tracking-tight">
               OUR LITTLE <span className="italic font-normal text-[#C46B4D]">MEMORIES</span>
             </h2>
-            <p className="font-serif text-sm text-[#5C524B] mt-2 max-w-lg">
-              Drop photos or short clips from the trip into this scrapbook, or connect Google Drive to store them in a shared folder.
+            <p className="font-serif text-sm text-[#5C524B] mt-1.5 max-w-lg">
+              Upload photos &amp; videos directly into our shared Goa Drive folder, and view every Polaroid uploaded by the six friends.
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowSetupGuide((v) => !v)}
-            className="inline-flex items-center gap-1.5 text-xs font-sans uppercase tracking-[0.16em] text-[#5C524B] hover:text-[#2A2420] underline underline-offset-4 self-start cursor-pointer"
-          >
-            <Info className="w-3.5 h-3.5" />
-            <span>{showSetupGuide ? 'Hide Drive Note' : 'About Google Drive'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-4 self-start sm:self-end">
+            <a
+              href={DEFAULT_SHARED_FOLDER_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-sans uppercase tracking-[0.14em] text-[#5E8C9A] hover:text-[#2A2420] underline underline-offset-4"
+            >
+              <span>Open Drive Folder</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+
+            <button
+              type="button"
+              onClick={() => setShowSetupGuide((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-xs font-sans uppercase tracking-[0.14em] text-[#5C524B] hover:text-[#2A2420] underline underline-offset-4 cursor-pointer"
+            >
+              <Info className="w-3.5 h-3.5" />
+              <span>{showSetupGuide ? 'Hide Permissions' : 'Drive Setup & Permissions'}</span>
+            </button>
+          </div>
         </div>
+
+        {/* Clear Unauthenticated / Local-Fallback Banner */}
+        {!accessToken && (
+          <div className="mb-6 p-4 bg-[#F5EFE4] border border-[#C46B4D]/35 text-xs sm:text-sm font-serif text-[#2A2420] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <span className="font-semibold text-[#C46B4D]">Google Drive not connected yet:</span>{' '}
+              Sign in with Google on the right to view photos inside the shared Goa folder and upload directly to it. Without signing in, snapshots save only as local previews in this browser.
+            </div>
+            <a
+              href={DEFAULT_SHARED_FOLDER_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-sans text-[11px] uppercase tracking-[0.14em] text-[#5E8C9A] underline underline-offset-4 shrink-0"
+            >
+              <span>View Folder</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+        )}
 
         {showSetupGuide && (
           <div className="mb-8 postcard-surface p-5 text-xs sm:text-sm font-serif text-[#5C524B] space-y-2">
             <p className="font-semibold text-[#2A2420]">
-              How Google Drive &amp; Google Picker work here
+              Required OAuth &amp; Shared Folder Permissions
             </p>
             <p>
-              1. Sign in with Google to permit uploading files and browsing your Drive folders. Tokens stay strictly in session memory.
+              1. <strong>Shared Folder Access:</strong> On Google Drive folder{' '}
+              <code className="font-mono text-[11px] bg-[#F5EFE4] px-1">
+                1PFInK3RSaOowDV7zTvhTzWuQ6IR3TPdX
+              </code>
+              , click Share and grant <strong>Editor</strong> access to all 6 friends&rsquo; Gmail accounts so everyone can both view and upload photos.
             </p>
             <p>
-              2. Pick a shared folder with Google Picker, or save memories locally inside this browser&apos;s scrapbook anytime.
+              2. <strong>OAuth Test Users:</strong> While the GCP OAuth consent screen is in Testing mode, add all 6 friends&rsquo; emails as Test Users (or publish the OAuth app in Google Cloud Console).
+            </p>
+            <p>
+              3. <strong>Token Safety:</strong> Google Sign-In keeps your OAuth access token strictly in session memory during this visit.
             </p>
           </div>
         )}
 
-        {/* Editorial Two-Column Upload + Drive Stationery Panel */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 mb-14">
+        {/* Two-Column Upload + Drive Connection Panel */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 mb-12">
           <form
             onSubmit={handleSaveMemory}
             className="md:col-span-7 postcard-surface p-5 sm:p-6 space-y-4"
           >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="memory-author" className="block font-sans text-[11px] uppercase tracking-[0.16em] text-[#5C524B] mb-1.5">
+                <label
+                  htmlFor="memory-author"
+                  className="block font-sans text-[11px] uppercase tracking-[0.16em] text-[#5C524B] mb-1.5"
+                >
                   Captured by
                 </label>
                 <select
@@ -293,7 +459,10 @@ export const MemoryVaultSection: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor="memory-caption" className="block font-sans text-[11px] uppercase tracking-[0.16em] text-[#5C524B] mb-1.5">
+                <label
+                  htmlFor="memory-caption"
+                  className="block font-sans text-[11px] uppercase tracking-[0.16em] text-[#5C524B] mb-1.5"
+                >
                   Handwritten caption
                 </label>
                 <input
@@ -336,10 +505,10 @@ export const MemoryVaultSection: React.FC = () => {
                 <div className="py-4 flex flex-col items-center gap-2 text-[#5C524B]">
                   <Camera className="w-6 h-6 text-[#C46B4D]" />
                   <span className="font-serif italic text-base text-[#2A2420]">
-                    Select a photograph or clip to tuck inside
+                    Tap to choose a photo or video from your phone
                   </span>
                   <span className="font-sans text-[11px] uppercase tracking-[0.14em] text-[#5C524B]/80">
-                    PNG, JPG, MP4, MOV
+                    PNG, JPG, HEIC, MP4, MOV
                   </span>
                 </div>
               )}
@@ -353,10 +522,7 @@ export const MemoryVaultSection: React.FC = () => {
                   onChange={(e) => setUploadToDrive(e.target.checked)}
                   className="w-4 h-4 accent-[#5E8C9A]"
                 />
-                <span>
-                  Also save to Google Drive
-                  {selectedFolder ? ` (${selectedFolder.name})` : ' (My Drive)'}
-                </span>
+                <span>Upload to Google Drive folder: {selectedFolder.name}</span>
               </label>
             )}
 
@@ -383,10 +549,16 @@ export const MemoryVaultSection: React.FC = () => {
             <button
               type="submit"
               disabled={uploading || !selectedFile}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 bg-[#2A2420] hover:bg-[#3F3630] disabled:bg-[#2A2420]/30 text-[#FBF7F0] font-sans text-xs uppercase tracking-[0.18em] transition-colors cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-3 bg-[#2A2420] hover:bg-[#3F3630] disabled:bg-[#2A2420]/30 text-[#FBF7F0] font-sans text-xs uppercase tracking-[0.18em] transition-colors cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>{uploading ? 'Saving...' : 'Save to Scrapbook'}</span>
+              <span>
+                {uploading
+                  ? 'Uploading...'
+                  : accessToken && uploadToDrive
+                  ? 'Upload to Shared Drive'
+                  : 'Save Local Preview'}
+              </span>
             </button>
           </form>
 
@@ -394,19 +566,19 @@ export const MemoryVaultSection: React.FC = () => {
           <div className="md:col-span-5 postcard-surface p-5 sm:p-6 flex flex-col justify-between gap-4">
             <div>
               <p className="font-sans text-[10px] uppercase tracking-[0.2em] text-[#5E8C9A]">
-                Shared Folder
+                Target Drive Folder
               </p>
               <h3 className="font-display text-2xl font-semibold text-[#2A2420] mt-1">
-                Google Drive Album
+                Goa Shared Album
               </h3>
               <p className="font-serif text-sm text-[#5C524B] mt-2 leading-relaxed">
-                Connect your Google account to pick a shared Drive folder for full-resolution trip photos and videos.
+                Connected directly to the crew&rsquo;s shared Google Drive folder so everyone sees and adds trip photos in one place.
               </p>
             </div>
 
             {!isGoogleAuthConfigured() ? (
               <p className="text-xs font-serif text-[#5C524B] bg-[#F5EFE4] border border-[#2A2420]/10 p-3">
-                Google Drive credentials are not configured in this environment. Local scrapbook uploads remain active.
+                Google Drive credentials are not configured here. Local scrapbook previews remain active.
               </p>
             ) : !accessToken ? (
               <div className="space-y-3">
@@ -429,29 +601,54 @@ export const MemoryVaultSection: React.FC = () => {
                   </div>
                 </button>
                 <p className="text-xs font-serif italic text-[#5C524B]">
-                  Without signing in, uploads remain saved locally in this browser.
+                  Sign in to load &amp; upload inside folder <code className="font-mono text-[10px]">...IR3TPdX</code>.
                 </p>
               </div>
             ) : (
               <div className="space-y-3">
                 <div className="bg-[#FBF7F0] border border-[#2A2420]/15 p-3 text-xs font-serif space-y-1">
                   <div className="font-semibold text-[#2A2420]">
-                    Connected: {googleUser?.email || 'Google Account'}
+                    Signed in: {googleUser?.email || 'Google Account'}
                   </div>
-                  <div className="text-[#5C524B]">
-                    Folder: {selectedFolder ? selectedFolder.name : 'My Drive (Root)'}
-                  </div>
+                  <div className="text-[#5C524B]">Folder: {selectedFolder.name}</div>
                 </div>
+
+                {driveError && (
+                  <div className="p-2.5 bg-[#F8EAE6] border border-[#C46B4D]/40 text-xs font-serif text-[#6B2B1B]">
+                    {driveError}. Ensure your account has Editor/Viewer access on the shared Drive folder.
+                  </div>
+                )}
 
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
+                    onClick={() => loadFolderFromDrive(accessToken, selectedFolder.id)}
+                    disabled={loadingDrive}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-sans uppercase tracking-[0.14em] bg-[#2A2420] text-[#FBF7F0] cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingDrive ? 'animate-spin' : ''}`} />
+                    <span>{loadingDrive ? 'Loading...' : 'Refresh'}</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={handlePickFolder}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-sans uppercase tracking-[0.14em] bg-[#5E8C9A] hover:bg-[#4f7a87] text-[#FBF7F0] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-sans uppercase tracking-[0.14em] bg-[#5E8C9A] hover:bg-[#4f7a87] text-[#FBF7F0] cursor-pointer"
                   >
                     <FolderOpen className="w-3.5 h-3.5" />
-                    <span>Choose Folder</span>
+                    <span>Switch Folder</span>
                   </button>
+
+                  {selectedFolder.id !== DEFAULT_SHARED_FOLDER_ID && (
+                    <button
+                      type="button"
+                      onClick={handleResetDefaultFolder}
+                      className="px-3 py-2 text-xs font-sans uppercase tracking-[0.12em] text-[#C46B4D] border border-[#C46B4D]/30 cursor-pointer"
+                    >
+                      Use Goa Shared Folder
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={handleGoogleSignOut}
@@ -467,15 +664,17 @@ export const MemoryVaultSection: React.FC = () => {
         </div>
 
         {/* Polaroid Scrapbook Display */}
-        {loadingMemories ? (
-          <p className="font-serif italic text-sm text-[#5C524B] py-8 text-center">Opening scrapbook...</p>
+        {loadingMemories || loadingDrive ? (
+          <p className="font-serif italic text-sm text-[#5C524B] py-8 text-center">
+            {loadingDrive ? 'Fetching photos from our shared Google Drive folder...' : 'Opening scrapbook...'}
+          </p>
         ) : memories.length === 0 ? (
           <div className="border-y border-[#2A2420]/12 py-12 text-center">
             <p className="font-display italic text-2xl text-[#2A2420]">
               This scrapbook page awaits its first photograph.
             </p>
             <p className="font-serif text-sm text-[#5C524B] mt-1">
-              Upload a snapshot or video above to pin it here like a polaroid.
+              Sign in with Google to view the shared Drive album or upload a photo above.
             </p>
           </div>
         ) : (
@@ -488,7 +687,7 @@ export const MemoryVaultSection: React.FC = () => {
                 viewport={{ once: true }}
                 transition={{ duration: 0.35 }}
                 whileHover={{ rotate: 0, y: -3 }}
-                style={{ rotate: `${idx % 2 === 0 ? -1.2 : 1.2}deg` }}
+                style={{ rotate: `${idx % 2 === 0 ? -1.1 : 1.1}deg` }}
                 className="relative postcard-surface p-3.5 pb-4 flex flex-col justify-between"
               >
                 <div
@@ -496,8 +695,12 @@ export const MemoryVaultSection: React.FC = () => {
                   className="absolute -top-2.5 left-1/2 -translate-x-1/2 w-12 h-3.5 washi-tape pointer-events-none"
                 />
                 <div>
-                  <div className="overflow-hidden bg-[#F3EBD9] aspect-[4/3] mb-3">
-                    {mem.mediaType === 'video' ? (
+                  <div className="overflow-hidden bg-[#F3EBD9] aspect-[4/3] mb-3 flex items-center justify-center">
+                    {!mem.dataUrl ? (
+                      <div className="p-4 text-center text-xs font-serif text-[#5C524B]">
+                        Preview unavailable — open in Drive
+                      </div>
+                    ) : mem.mediaType === 'video' ? (
                       <video
                         src={mem.dataUrl}
                         controls
@@ -512,7 +715,9 @@ export const MemoryVaultSection: React.FC = () => {
                     )}
                   </div>
 
-                  <p className="font-script text-xl text-[#2A2420] leading-snug">{mem.caption}</p>
+                  <p className="font-script text-xl text-[#2A2420] leading-snug">
+                    {mem.caption}
+                  </p>
                   <div className="flex items-center gap-1.5 text-[11px] font-sans text-[#5C524B] mt-1">
                     <span>{mem.author}</span>
                     <span aria-hidden="true">·</span>
@@ -528,18 +733,21 @@ export const MemoryVaultSection: React.FC = () => {
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-[#5E8C9A] hover:underline"
                     >
-                      <span>Open in Drive</span>
+                      <span>On Google Drive</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   ) : (
-                    <span className="text-[#5C524B]/80 italic font-serif">Saved locally</span>
+                    <span className="text-[#5C524B]/80 italic font-serif">
+                      Local preview
+                    </span>
                   )}
 
                   <button
                     type="button"
-                    onClick={() => setConfirmDeleteId(mem.id)}
+                    onClick={() => setConfirmDeleteMem(mem)}
                     className="inline-flex items-center gap-1 text-[#5C524B]/70 hover:text-[#C46B4D] p-1 cursor-pointer"
                     title="Remove memory"
+                    aria-label="Remove memory"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -550,30 +758,45 @@ export const MemoryVaultSection: React.FC = () => {
         )}
 
         {/* Confirmation Dialog */}
-        {confirmDeleteId && (
+        {confirmDeleteMem && (
           <div className="fixed inset-0 z-50 bg-[#2A2420]/45 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="postcard-surface p-6 max-w-sm w-full space-y-4">
               <h4 className="font-display text-xl font-semibold text-[#2A2420]">
                 Remove this memory?
               </h4>
               <p className="font-serif text-sm text-[#5C524B]">
-                This removes it from your browser scrapbook. Any copy already uploaded to Google Drive remains safely in Drive.
+                {confirmDeleteMem.driveFileId
+                  ? 'This memory lives in our shared Google Drive album. Choose whether to hide it locally or move it to Drive Trash.'
+                  : 'This removes the local preview from your browser scrapbook.'}
               </p>
-              <div className="flex justify-end gap-3 font-sans text-xs uppercase tracking-[0.14em]">
+              <div className="flex flex-wrap justify-end gap-2 font-sans text-xs uppercase tracking-[0.12em]">
                 <button
                   type="button"
-                  onClick={() => setConfirmDeleteId(null)}
+                  onClick={() => setConfirmDeleteMem(null)}
                   className="px-4 py-2 text-[#5C524B] border border-[#2A2420]/20 cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="button"
-                  onClick={confirmDelete}
-                  className="px-4 py-2 bg-[#C46B4D] text-[#FBF7F0] cursor-pointer"
-                >
-                  Remove
-                </button>
+                {!confirmDeleteMem.driveFileId ? (
+                  <button
+                    type="button"
+                    onClick={confirmLocalDeleteOnly}
+                    className="px-4 py-2 bg-[#C46B4D] text-[#FBF7F0] cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                ) : (
+                  accessToken && (
+                    <button
+                      type="button"
+                      disabled={deletingDriveFile}
+                      onClick={confirmDeleteWithDrive}
+                      className="px-4 py-2 bg-[#C46B4D] text-[#FBF7F0] cursor-pointer"
+                    >
+                      {deletingDriveFile ? 'Trashing...' : 'Move to Drive Trash'}
+                    </button>
+                  )
+                )}
               </div>
             </div>
           </div>

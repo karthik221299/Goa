@@ -9,8 +9,13 @@ import {
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
+export const DEFAULT_SHARED_FOLDER_ID = '1PFInK3RSaOowDV7zTvhTzWuQ6IR3TPdX';
+export const DEFAULT_SHARED_FOLDER_URL =
+  'https://drive.google.com/drive/folders/1PFInK3RSaOowDV7zTvhTzWuQ6IR3TPdX?usp=drive_link';
+
 export const DRIVE_SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/drive.readonly',
   'https://www.googleapis.com/auth/drive.metadata.readonly',
 ];
 
@@ -168,6 +173,106 @@ export const openDriveFolderPicker = async (
   });
 };
 
+export interface DriveMediaItem {
+  id: string;
+  name: string;
+  mimeType: string;
+  caption: string;
+  author: string;
+  mediaType: 'image' | 'video';
+  createdTime: string;
+  webViewLink?: string;
+}
+
+const parseDriveDescription = (
+  description: string | undefined,
+  fallbackTitle: string
+): { author: string; caption: string } => {
+  if (!description) {
+    return { author: 'Goa Gang', caption: fallbackTitle };
+  }
+  const match = description.match(/^\[By ([^\]]+)\]\s*(.*)$/i);
+  if (match) {
+    return {
+      author: match[1].trim() || 'Goa Gang',
+      caption: match[2].trim() || fallbackTitle,
+    };
+  }
+  return { author: 'Goa Gang', caption: description };
+};
+
+export const listDriveFolderMedia = async (
+  accessToken: string,
+  folderId: string
+): Promise<DriveMediaItem[]> => {
+  const safeFolderId = folderId.replace(/'/g, "\\'");
+  const query = `'${safeFolderId}' in parents and trashed = false and (mimeType contains 'image/' or mimeType contains 'video/')`;
+  const url =
+    `https://www.googleapis.com/drive/v3/files` +
+    `?q=${encodeURIComponent(query)}` +
+    `&fields=${encodeURIComponent('files(id,name,mimeType,description,createdTime,webViewLink)')}` +
+    `&orderBy=${encodeURIComponent('createdTime desc')}` +
+    `&pageSize=60&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+
+  const response = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Could not read shared Drive folder (${response.status}): ${errText}`);
+  }
+
+  const data = (await response.json()) as {
+    files?: Array<{
+      id: string;
+      name: string;
+      mimeType: string;
+      description?: string;
+      createdTime?: string;
+      webViewLink?: string;
+    }>;
+  };
+
+  return (data.files || []).map((file) => {
+    const cleanTitle = file.name.replace(/\.[^.]+$/, '');
+    const parsed = parseDriveDescription(file.description, cleanTitle);
+    return {
+      id: file.id,
+      name: file.name,
+      mimeType: file.mimeType,
+      caption: parsed.caption,
+      author: parsed.author,
+      mediaType: file.mimeType.startsWith('video/') ? 'video' : 'image',
+      createdTime: file.createdTime || new Date().toISOString(),
+      webViewLink: file.webViewLink,
+    };
+  });
+};
+
+export const fetchDriveMediaObjectUrl = async (
+  accessToken: string,
+  fileId: string
+): Promise<string> => {
+  const response = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
+    {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(`Could not fetch Drive media (${response.status})`);
+  }
+
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+};
+
 export interface DriveUploadResult {
   id: string;
   name: string;
@@ -178,11 +283,13 @@ export const uploadFileToGoogleDrive = async (
   accessToken: string,
   file: File,
   folderId: string | null,
-  caption: string
+  caption: string,
+  author: string
 ): Promise<DriveUploadResult> => {
+  const formattedDescription = `[By ${author || 'Goa Gang'}] ${caption.trim() || 'Captured in Goa · Lost & Found in Goa'}`;
   const metadata: { name: string; description: string; parents?: string[] } = {
     name: file.name,
-    description: caption || 'Uploaded from SIX IDIOTS — THE GOA CHRONICLES',
+    description: formattedDescription,
   };
 
   if (folderId) {
@@ -197,7 +304,7 @@ export const uploadFileToGoogleDrive = async (
   formData.append('file', file);
 
   const response = await fetch(
-    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink',
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,webViewLink',
     {
       method: 'POST',
       headers: {
@@ -213,4 +320,26 @@ export const uploadFileToGoogleDrive = async (
   }
 
   return (await response.json()) as DriveUploadResult;
+};
+
+export const trashDriveFile = async (
+  accessToken: string,
+  fileId: string
+): Promise<void> => {
+  const response = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ trashed: true }),
+    }
+  );
+
+  if (!response.ok) {
+    const errBody = await response.text();
+    throw new Error(`Could not remove file from Google Drive (${response.status}): ${errBody}`);
+  }
 };

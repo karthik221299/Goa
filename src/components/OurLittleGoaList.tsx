@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   MapPin,
@@ -14,6 +14,8 @@ import {
   Download,
   Upload,
   Camera,
+  RefreshCw,
+  Flame,
   X,
 } from 'lucide-react';
 import {
@@ -31,6 +33,7 @@ import { CharacterAvatar } from './CharacterAvatar';
 import { GoaPostageStamp, PlaceCategoryWatercolor } from './WatercolorArt';
 
 const STORAGE_KEY = 'goa_little_list_v1';
+const VOTED_IDS_KEY = 'goa_voted_place_ids_v1';
 
 const isSafeHttpUrl = (url: string): boolean => {
   const trimmed = url.trim();
@@ -85,14 +88,29 @@ export const OurLittleGoaList: React.FC = () => {
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
     } catch {
-      // Fall back to curated initial Goa places
+      // Fall back to initial Goa places
     }
     return INITIAL_GOA_PLACES;
   });
 
+  const [votedIds, setVotedIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(VOTED_IDS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as string[];
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return [];
+  });
+
+  const [syncState, setSyncState] = useState<'synced' | 'syncing' | 'offline'>('syncing');
   const [regionFilter, setRegionFilter] = useState<'All' | GoaRegion>('All');
   const [categoryFilter, setCategoryFilter] = useState<'All' | GoaPlaceCategory>('All');
   const [quickFilter, setQuickFilter] = useState<'all' | 'favorites' | 'visited'>('all');
+  const [sortBy, setSortBy] = useState<'popular' | 'newest'>('popular');
 
   // Fun discovery roulette state
   const [discoveryPick, setDiscoveryPick] = useState<{
@@ -111,12 +129,36 @@ export const OurLittleGoaList: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   // Share / import drawer state
   const [showShareDrawer, setShowShareDrawer] = useState(false);
   const [importText, setImportText] = useState('');
   const [shareMessage, setShareMessage] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+
+  const fetchSharedPlaces = useCallback(async (quiet = false) => {
+    if (!quiet) setSyncState('syncing');
+    try {
+      const res = await fetch('/api/places');
+      if (!res.ok) throw new Error('Server fetch failed');
+      const data = (await res.json()) as { places?: GoaPlace[] };
+      if (Array.isArray(data.places)) {
+        setPlaces(data.places);
+        setSyncState('synced');
+      }
+    } catch {
+      setSyncState('offline');
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchSharedPlaces();
+    const timer = window.setInterval(() => {
+      void fetchSharedPlaces(true);
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [fetchSharedPlaces]);
 
   useEffect(() => {
     try {
@@ -126,61 +168,143 @@ export const OurLittleGoaList: React.FC = () => {
     }
   }, [places]);
 
-  const friendById = useMemo(() => {
-    const map = new Map(FRIENDS.map((f) => [f.id, f]));
-    return map;
-  }, []);
+  useEffect(() => {
+    try {
+      localStorage.setItem(VOTED_IDS_KEY, JSON.stringify(votedIds));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [votedIds]);
 
-  const filteredPlaces = useMemo(() => {
-    return places.filter((p) => {
+  const friendById = useMemo(() => new Map(FRIENDS.map((f) => [f.id, f])), []);
+  const votedSet = useMemo(() => new Set(votedIds), [votedIds]);
+
+  const filteredAndSortedPlaces = useMemo(() => {
+    const filtered = places.filter((p) => {
       if (regionFilter !== 'All' && p.region !== regionFilter) return false;
       if (categoryFilter !== 'All' && p.category !== categoryFilter) return false;
       if (quickFilter === 'favorites' && !p.isFavorite) return false;
       if (quickFilter === 'visited' && !p.isVisited) return false;
       return true;
     });
-  }, [places, regionFilter, categoryFilter, quickFilter]);
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'popular') {
+        if (b.votes !== a.votes) return b.votes - a.votes;
+      }
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+  }, [places, regionFilter, categoryFilter, quickFilter, sortBy]);
 
   const southPlaces = useMemo(
-    () => filteredPlaces.filter((p) => p.region === 'South Goa'),
-    [filteredPlaces]
+    () => filteredAndSortedPlaces.filter((p) => p.region === 'South Goa'),
+    [filteredAndSortedPlaces]
   );
 
   const northPlaces = useMemo(
-    () => filteredPlaces.filter((p) => p.region === 'North Goa'),
-    [filteredPlaces]
+    () => filteredAndSortedPlaces.filter((p) => p.region === 'North Goa'),
+    [filteredAndSortedPlaces]
   );
 
-  const toggleVote = (id: string) => {
-    setPlaces((prev) =>
-      prev.map((p) => {
-        if (p.id !== id) return p;
-        const nextVoted = !p.votedByMe;
-        return {
-          ...p,
-          votedByMe: nextVoted,
-          votes: Math.max(0, p.votes + (nextVoted ? 1 : -1)),
-        };
-      })
+  const topSouthId = useMemo(() => {
+    const allSouth = places.filter((p) => p.region === 'South Goa');
+    if (allSouth.length === 0) return null;
+    return [...allSouth].sort((a, b) => b.votes - a.votes)[0].id;
+  }, [places]);
+
+  const topNorthId = useMemo(() => {
+    const allNorth = places.filter((p) => p.region === 'North Goa');
+    if (allNorth.length === 0) return null;
+    return [...allNorth].sort((a, b) => b.votes - a.votes)[0].id;
+  }, [places]);
+
+  const toggleVote = async (id: string) => {
+    const alreadyVoted = votedSet.has(id);
+    const action = alreadyVoted ? 'unvote' : 'vote';
+
+    setVotedIds((prev) =>
+      alreadyVoted ? prev.filter((item) => item !== id) : [...prev, id]
     );
+    setPlaces((prev) =>
+      prev.map((p) =>
+        p.id === id
+          ? { ...p, votes: Math.max(0, p.votes + (alreadyVoted ? -1 : 1)) }
+          : p
+      )
+    );
+
+    try {
+      const res = await fetch(`/api/places/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { places?: GoaPlace[] };
+        if (Array.isArray(data.places)) setPlaces(data.places);
+        setSyncState('synced');
+      }
+    } catch {
+      setSyncState('offline');
+    }
   };
 
-  const toggleFavorite = (id: string) => {
+  const toggleFavorite = async (id: string) => {
     setPlaces((prev) =>
       prev.map((p) => (p.id === id ? { ...p, isFavorite: !p.isFavorite } : p))
     );
+    try {
+      const res = await fetch(`/api/places/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'toggleFavorite' }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { places?: GoaPlace[] };
+        if (Array.isArray(data.places)) setPlaces(data.places);
+        setSyncState('synced');
+      }
+    } catch {
+      setSyncState('offline');
+    }
   };
 
-  const toggleVisited = (id: string) => {
+  const toggleVisited = async (id: string) => {
     setPlaces((prev) =>
       prev.map((p) => (p.id === id ? { ...p, isVisited: !p.isVisited } : p))
     );
+    try {
+      const res = await fetch(`/api/places/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'toggleVisited' }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { places?: GoaPlace[] };
+        if (Array.isArray(data.places)) setPlaces(data.places);
+        setSyncState('synced');
+      }
+    } catch {
+      setSyncState('offline');
+    }
   };
 
-  const removePlace = (id: string) => {
+  const removePlace = async (id: string) => {
     setPlaces((prev) => prev.filter((p) => p.id !== id));
     if (discoveryPick?.place.id === id) {
       setDiscoveryPick(null);
+    }
+    try {
+      const res = await fetch(`/api/places/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { places?: GoaPlace[] };
+        if (Array.isArray(data.places)) setPlaces(data.places);
+        setSyncState('synced');
+      }
+    } catch {
+      setSyncState('offline');
     }
   };
 
@@ -214,7 +338,7 @@ export const OurLittleGoaList: React.FC = () => {
     }
   };
 
-  const handleAddPlace = (e: React.FormEvent) => {
+  const handleAddPlace = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -246,8 +370,8 @@ export const OurLittleGoaList: React.FC = () => {
       return;
     }
 
-    const newPlace: GoaPlace = {
-      id: `place-${Date.now()}`,
+    setSubmitting(true);
+    const payload = {
       region,
       name: trimmedName,
       category,
@@ -256,21 +380,47 @@ export const OurLittleGoaList: React.FC = () => {
       budget: budget.trim() || 'Pay as we go',
       suggestedBy,
       notes: notes.trim() || 'Added to our Goa notebook.',
-      votes: 1,
-      votedByMe: true,
-      isFavorite: false,
-      isVisited: false,
-      createdAt: new Date().toISOString(),
     };
 
-    setPlaces((prev) => [newPlace, ...prev]);
-    setName('');
-    setMapsUrl('');
-    setBudget('');
-    setNotes('');
-    setPhotoUrl('');
-    setFormError(null);
-    setShowAddForm(false);
+    try {
+      const res = await fetch('/api/places', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { place?: GoaPlace; places?: GoaPlace[] };
+        if (Array.isArray(data.places)) setPlaces(data.places);
+        if (data.place?.id) setVotedIds((prev) => [...prev, data.place!.id]);
+        setSyncState('synced');
+      } else {
+        throw new Error('Server save failed');
+      }
+    } catch {
+      const localId = `place-${Date.now()}`;
+      setPlaces((prev) => [
+        {
+          id: localId,
+          ...payload,
+          votes: 1,
+          isFavorite: false,
+          isVisited: false,
+          createdAt: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+      setVotedIds((prev) => [...prev, localId]);
+      setSyncState('offline');
+    } finally {
+      setSubmitting(false);
+      setName('');
+      setMapsUrl('');
+      setBudget('');
+      setNotes('');
+      setPhotoUrl('');
+      setFormError(null);
+      setShowAddForm(false);
+    }
   };
 
   const handleCopyListJson = async () => {
@@ -296,7 +446,7 @@ export const OurLittleGoaList: React.FC = () => {
     setShareMessage('Downloaded our-little-goa-list.json.');
   };
 
-  const handleImportJson = () => {
+  const handleImportJson = async () => {
     try {
       const parsed = JSON.parse(importText) as GoaPlace[];
       if (!Array.isArray(parsed)) {
@@ -317,16 +467,24 @@ export const OurLittleGoaList: React.FC = () => {
         setShareMessage('No new places found to merge.');
         return;
       }
-      setPlaces((prev) => [...validAdditions, ...prev]);
+      for (const item of validAdditions) {
+        await fetch('/api/places', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(item),
+        }).catch(() => null);
+      }
+      await fetchSharedPlaces(true);
       setImportText('');
-      setShareMessage(`Merged ${validAdditions.length} new place(s) into the notebook.`);
+      setShareMessage(`Merged ${validAdditions.length} new place(s) into the shared list.`);
     } catch {
       setShareMessage('Could not read that JSON — check the pasted text.');
     }
   };
 
-  const renderPlaceCard = (place: GoaPlace, index: number) => {
+  const renderPlaceCard = (place: GoaPlace, index: number, isMostPopular: boolean) => {
     const friend = friendById.get(place.suggestedBy) ?? FRIENDS[0];
+    const votedByMe = votedSet.has(place.id);
     const hasCustomPhoto =
       Boolean(place.photoUrl) &&
       !brokenImages[place.id] &&
@@ -338,17 +496,22 @@ export const OurLittleGoaList: React.FC = () => {
         layout
         initial={{ opacity: 0, y: 14 }}
         whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.15 }}
+        viewport={{ once: true, amount: 0.12 }}
         transition={{ duration: 0.35, delay: Math.min(index * 0.04, 0.2) }}
         className="relative postcard-surface p-3.5 sm:p-4 flex flex-col justify-between group"
       >
-        {/* Subtle Washi Tape at Top */}
         <div
           aria-hidden="true"
           className="absolute -top-2.5 left-1/2 -translate-x-1/2 w-12 h-3.5 washi-tape pointer-events-none"
         />
 
-        {/* Visited Ink Stamp Overlay */}
+        {isMostPopular && (
+          <div className="absolute top-5 left-5 z-20 inline-flex items-center gap-1 px-2 py-0.5 bg-[#F3DDA4] border border-[#2A2420]/20 text-[#2A2420] font-sans text-[9px] font-semibold uppercase tracking-[0.14em] shadow-xs">
+            <Flame className="w-3 h-3 text-[#C46B4D]" />
+            <span>Most Popular</span>
+          </div>
+        )}
+
         {place.isVisited && (
           <div
             aria-label="Visited"
@@ -359,7 +522,6 @@ export const OurLittleGoaList: React.FC = () => {
         )}
 
         <div>
-          {/* Watercolor or Uploaded Photo Frame */}
           <div className="relative aspect-[4/3] overflow-hidden bg-[#F5EFE4] border border-[#2A2420]/10 mb-3">
             {hasCustomPhoto ? (
               <img
@@ -376,7 +538,6 @@ export const OurLittleGoaList: React.FC = () => {
             )}
           </div>
 
-          {/* Category & Budget Line */}
           <div className="flex items-center justify-between gap-2 text-[10px] font-sans uppercase tracking-[0.18em] text-[#5C524B]">
             <span className="text-[#C46B4D] font-medium">{place.category}</span>
             <span className="truncate">{place.budget}</span>
@@ -391,13 +552,12 @@ export const OurLittleGoaList: React.FC = () => {
           </p>
         </div>
 
-        {/* Bottom Metadata & Editorial Actions */}
         <div className="mt-4 pt-3 border-t border-[#2A2420]/10 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <CharacterAvatar friend={friend} size="xs" ringColor="#FFFDF8" />
               <span className="font-serif italic text-xs text-[#5C524B] truncate">
-                Picked by {friend.name}
+                By {friend.name}
               </span>
             </div>
 
@@ -420,7 +580,7 @@ export const OurLittleGoaList: React.FC = () => {
                 type="button"
                 onClick={() => toggleVote(place.id)}
                 className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                  place.votedByMe
+                  votedByMe
                     ? 'text-[#C46B4D] font-semibold'
                     : 'text-[#5C524B] hover:text-[#2A2420]'
                 }`}
@@ -456,7 +616,7 @@ export const OurLittleGoaList: React.FC = () => {
                 }`}
               >
                 <Check className="w-3.5 h-3.5" />
-                <span>{place.isVisited ? 'Stamped' : 'Visited'}</span>
+                <span>{place.isVisited ? 'Visited' : 'Mark Visited'}</span>
               </button>
             </div>
 
@@ -478,30 +638,50 @@ export const OurLittleGoaList: React.FC = () => {
   return (
     <section
       id="goa-list"
-      className="py-20 px-5 sm:px-8 border-t border-[#2A2420]/10 bg-[#FBF7F0] paper-grain"
+      className="py-16 sm:py-20 px-4 sm:px-8 border-t border-[#2A2420]/10 bg-[#FBF7F0] paper-grain"
     >
       <div className="max-w-5xl mx-auto">
-        {/* Editorial Notebook Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-[#2A2420]/12">
+        {/* Header */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-7 border-b border-[#2A2420]/12">
           <div>
-            <p className="font-sans text-[11px] uppercase tracking-[0.24em] text-[#C46B4D] font-medium">
-              Shared Coastal Fieldbook · Editable by All Six
-            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="font-sans text-[11px] uppercase tracking-[0.24em] text-[#C46B4D] font-medium">
+                Synced Across All Six Friends
+              </p>
+              <button
+                type="button"
+                onClick={() => fetchSharedPlaces()}
+                className="inline-flex items-center gap-1 font-sans text-[10px] uppercase tracking-[0.14em] text-[#5E8C9A] hover:text-[#2A2420] cursor-pointer"
+                title="Refresh shared wishlist"
+              >
+                <RefreshCw
+                  className={`w-3 h-3 ${syncState === 'syncing' ? 'animate-spin' : ''}`}
+                />
+                <span>
+                  {syncState === 'synced'
+                    ? 'Live Synced'
+                    : syncState === 'syncing'
+                    ? 'Syncing...'
+                    : 'Offline Cache'}
+                </span>
+              </button>
+            </div>
+
             <h2 className="font-display text-4xl sm:text-5xl font-semibold text-[#2A2420] leading-[1.02] mt-1.5 tracking-tight">
               OUR LITTLE GOA <span className="italic font-normal text-[#5E8C9A]">LIST</span>
             </h2>
-            <p className="font-serif text-sm sm:text-base text-[#5C524B] mt-2 max-w-xl leading-relaxed">
-              Every cafe, shoreline shack, sunset cliff, and dubious bar we promise to visit between South and North Goa.
+            <p className="font-script text-2xl text-[#5C524B] mt-1">
+              Know a place? Add it. Want to go? Vote for it.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 self-start md:self-end">
-            <GoaPostageStamp label="SOUTH & NORTH" sub="FIELD NOTES" className="-rotate-2 hidden sm:inline-flex" />
+            <GoaPostageStamp label="SOUTH & NORTH" sub="SHARED LIST" className="-rotate-2 hidden sm:inline-flex" />
 
             <button
               type="button"
               onClick={() => setShowAddForm((v) => !v)}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#2A2420] hover:bg-[#3D342E] text-[#FBF7F0] font-sans text-xs uppercase tracking-[0.18em] transition-colors cursor-pointer"
+              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-[#2A2420] hover:bg-[#3D342E] text-[#FBF7F0] font-sans text-xs uppercase tracking-[0.18em] transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{showAddForm ? 'Close Form' : 'Add a Place'}</span>
@@ -510,15 +690,15 @@ export const OurLittleGoaList: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowShareDrawer((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 border border-[#2A2420]/20 hover:border-[#2A2420] text-[#2A2420] font-sans text-xs uppercase tracking-[0.16em] transition-colors cursor-pointer"
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2.5 border border-[#2A2420]/20 hover:border-[#2A2420] text-[#2A2420] font-sans text-xs uppercase tracking-[0.16em] transition-colors cursor-pointer"
             >
               <Share2 className="w-3.5 h-3.5" />
-              <span>Sync List</span>
+              <span>Export / Merge</span>
             </button>
           </div>
         </div>
 
-        {/* Fun Discovery Roulette Strip: Random Cafe Picker & Beach Roulette */}
+        {/* Fun Discovery Roulette */}
         <div className="mt-7 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           <div className="lg:col-span-5 postcard-surface p-4 sm:p-5 flex flex-col justify-between gap-3">
             <div>
@@ -528,9 +708,6 @@ export const OurLittleGoaList: React.FC = () => {
               <h3 className="font-display text-2xl font-semibold text-[#2A2420] mt-0.5">
                 Little Goa Roulette
               </h3>
-              <p className="font-serif text-xs sm:text-sm text-[#5C524B] mt-1">
-                Let fate decide the morning coffee table or afternoon swim.
-              </p>
             </div>
 
             <div className="flex flex-wrap gap-3 pt-1">
@@ -567,10 +744,8 @@ export const OurLittleGoaList: React.FC = () => {
                 >
                   <div className="space-y-1">
                     <p className="font-sans text-[10px] uppercase tracking-[0.2em] text-[#C46B4D]">
-                      {discoveryPick.mode === 'cafe'
-                        ? 'Today’s Drawn Table'
-                        : 'Today’s Drawn Shoreline'}{' '}
-                      · {discoveryPick.place.region}
+                      {discoveryPick.mode === 'cafe' ? 'Drawn Cafe' : 'Drawn Beach'} ·{' '}
+                      {discoveryPick.place.region}
                     </p>
                     <h4 className="font-display text-2xl sm:text-3xl font-semibold text-[#2A2420]">
                       {discoveryPick.place.name}
@@ -598,7 +773,7 @@ export const OurLittleGoaList: React.FC = () => {
                       className="inline-flex items-center gap-1 text-[11px] font-sans uppercase tracking-[0.14em] text-[#5C524B] hover:text-[#2A2420] underline underline-offset-4 cursor-pointer"
                     >
                       <Dices className="w-3.5 h-3.5" />
-                      <span>Draw Another</span>
+                      <span>Spin Again</span>
                     </button>
                   </div>
                 </motion.div>
@@ -609,14 +784,9 @@ export const OurLittleGoaList: React.FC = () => {
                   animate={{ opacity: 1 }}
                   className="w-full flex items-center justify-between gap-4 text-[#5C524B]"
                 >
-                  <div>
-                    <p className="font-script text-2xl text-[#2A2420]">
-                      Spin either button to pull a handwritten recommendation from our list.
-                    </p>
-                    <p className="font-serif text-xs mt-1">
-                      Works across all added cafes, beaches, and sunset spots.
-                    </p>
-                  </div>
+                  <p className="font-script text-2xl text-[#2A2420]">
+                    Spin either button to draw a spot from our group list.
+                  </p>
                   <Dices className="w-7 h-7 text-[#C46B4D]/70 shrink-0 hidden sm:block" />
                 </motion.div>
               )}
@@ -624,7 +794,7 @@ export const OurLittleGoaList: React.FC = () => {
           </div>
         </div>
 
-        {/* Collapsible Sync / Share Drawer */}
+        {/* Export / Merge Drawer */}
         <AnimatePresence>
           {showShareDrawer && (
             <motion.div
@@ -637,7 +807,7 @@ export const OurLittleGoaList: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="font-sans text-[10px] uppercase tracking-[0.2em] text-[#5E8C9A]">
-                      Share Between Six Phones
+                      Backup &amp; Merge
                     </p>
                     <h3 className="font-display text-2xl font-semibold text-[#2A2420]">
                       Export or Merge Group Spots
@@ -660,7 +830,7 @@ export const OurLittleGoaList: React.FC = () => {
                     className="inline-flex items-center gap-1.5 px-4 py-2 border border-[#2A2420]/25 hover:border-[#2A2420] font-sans text-xs uppercase tracking-[0.14em] text-[#2A2420] cursor-pointer"
                   >
                     <Share2 className="w-3.5 h-3.5" />
-                    <span>Copy List Snapshot</span>
+                    <span>Copy JSON</span>
                   </button>
                   <button
                     type="button"
@@ -677,7 +847,7 @@ export const OurLittleGoaList: React.FC = () => {
                     htmlFor="goa-list-import"
                     className="block font-sans text-[10px] uppercase tracking-[0.18em] text-[#5C524B]"
                   >
-                    Paste a friend&apos;s snapshot JSON to merge new stops
+                    Paste JSON to merge into the shared group list
                   </label>
                   <div className="flex flex-col sm:flex-row gap-2">
                     <textarea
@@ -707,7 +877,7 @@ export const OurLittleGoaList: React.FC = () => {
           )}
         </AnimatePresence>
 
-        {/* Elegant Add-Place Form */}
+        {/* Add-Place Form */}
         <AnimatePresence>
           {showAddForm && (
             <motion.form
@@ -721,10 +891,10 @@ export const OurLittleGoaList: React.FC = () => {
                 <div className="flex items-center justify-between border-b border-[#2A2420]/10 pb-3">
                   <div>
                     <p className="font-sans text-[10px] uppercase tracking-[0.2em] text-[#C46B4D]">
-                      New Fieldbook Entry
+                      New Group Suggestion
                     </p>
                     <h3 className="font-display text-2xl sm:text-3xl font-semibold text-[#2A2420]">
-                      Add a Spot to Our Goa List
+                      Add a Place for Everyone
                     </h3>
                   </div>
                   <button
@@ -760,7 +930,7 @@ export const OurLittleGoaList: React.FC = () => {
                       htmlFor="place-region"
                       className="block font-sans text-[10px] uppercase tracking-[0.16em] text-[#5C524B] mb-1.5"
                     >
-                      Coast
+                      Coast Section
                     </label>
                     <select
                       id="place-region"
@@ -768,8 +938,8 @@ export const OurLittleGoaList: React.FC = () => {
                       onChange={(e) => setRegion(e.target.value as GoaRegion)}
                       className="w-full h-10 px-3 text-sm font-serif bg-[#FBF7F0] border border-[#2A2420]/20 text-[#2A2420]"
                     >
-                      <option value="South Goa">South Goa (Jan 8)</option>
-                      <option value="North Goa">North Goa (Jan 9)</option>
+                      <option value="South Goa">SOUTH GOA — JAN 8</option>
+                      <option value="North Goa">NORTH GOA — JAN 9</option>
                     </select>
                   </div>
 
@@ -856,21 +1026,21 @@ export const OurLittleGoaList: React.FC = () => {
                       htmlFor="place-notes"
                       className="block font-sans text-[10px] uppercase tracking-[0.16em] text-[#5C524B] mb-1.5"
                     >
-                      Handwritten Notes
+                      Short Note
                     </label>
                     <textarea
                       id="place-notes"
                       rows={2}
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
-                      placeholder="What should we order, or when is the light best?"
+                      placeholder="Why we have to go here..."
                       className="w-full p-3 text-sm font-serif bg-[#FBF7F0] border border-[#2A2420]/20 text-[#2A2420]"
                     />
                   </div>
 
                   <div className="space-y-2">
                     <span className="block font-sans text-[10px] uppercase tracking-[0.16em] text-[#5C524B]">
-                      Optional Photo (Upload or URL)
+                      Optional Photo
                     </span>
                     <div className="flex flex-col sm:flex-row gap-2">
                       <label className="inline-flex items-center justify-center gap-1.5 h-10 px-3 bg-[#F5EFE4] hover:bg-[#F3DDA4]/50 border border-[#2A2420]/20 text-xs font-sans uppercase tracking-[0.12em] text-[#2A2420] cursor-pointer shrink-0">
@@ -891,11 +1061,6 @@ export const OurLittleGoaList: React.FC = () => {
                         className="flex-1 h-10 px-3 text-sm font-serif bg-[#FBF7F0] border border-[#2A2420]/20 text-[#2A2420]"
                       />
                     </div>
-                    {photoUrl && (
-                      <p className="text-xs font-serif italic text-[#7A8E78]">
-                        Photo attached — watercolor fallback will show if offline.
-                      </p>
-                    )}
                   </div>
                 </div>
 
@@ -913,9 +1078,10 @@ export const OurLittleGoaList: React.FC = () => {
                   </button>
                   <button
                     type="submit"
+                    disabled={submitting}
                     className="px-6 py-2.5 bg-[#C46B4D] hover:bg-[#b05d41] text-[#FBF7F0] text-xs font-sans uppercase tracking-[0.18em] cursor-pointer"
                   >
-                    Pin to Goa List
+                    {submitting ? 'Saving...' : 'Share With Crew'}
                   </button>
                 </div>
               </div>
@@ -923,10 +1089,9 @@ export const OurLittleGoaList: React.FC = () => {
           )}
         </AnimatePresence>
 
-        {/* Editorial Underline Filters (Zero App Pills) */}
-        <div className="mt-9 pb-4 border-b border-[#2A2420]/10 flex flex-col gap-4">
+        {/* Filter & Sort Bar */}
+        <div className="mt-8 pb-4 border-b border-[#2A2420]/10 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            {/* Coast Selector */}
             <div className="flex flex-wrap items-center gap-5 text-xs font-sans uppercase tracking-[0.18em]">
               {(['All', 'South Goa', 'North Goa'] as const).map((r) => (
                 <button
@@ -944,8 +1109,20 @@ export const OurLittleGoaList: React.FC = () => {
               ))}
             </div>
 
-            {/* Saved / Visited View Toggles */}
-            <div className="flex items-center gap-4 text-[11px] font-sans uppercase tracking-[0.16em]">
+            <div className="flex flex-wrap items-center gap-4 text-[11px] font-sans uppercase tracking-[0.14em]">
+              <button
+                type="button"
+                onClick={() => setSortBy((s) => (s === 'popular' ? 'newest' : 'popular'))}
+                className={`inline-flex items-center gap-1 cursor-pointer ${
+                  sortBy === 'popular'
+                    ? 'text-[#C46B4D] font-semibold underline underline-offset-4'
+                    : 'text-[#5C524B] hover:text-[#2A2420]'
+                }`}
+              >
+                <Flame className="w-3 h-3" />
+                <span>{sortBy === 'popular' ? 'Most Popular' : 'Newest First'}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() =>
@@ -978,7 +1155,6 @@ export const OurLittleGoaList: React.FC = () => {
             </div>
           </div>
 
-          {/* Category Filter Links */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] font-serif italic">
             <button
               type="button"
@@ -1008,8 +1184,8 @@ export const OurLittleGoaList: React.FC = () => {
           </div>
         </div>
 
-        {/* South Goa & North Goa Collections */}
-        {filteredPlaces.length === 0 ? (
+        {/* SOUTH GOA — JAN 8 & NORTH GOA — JAN 9 */}
+        {filteredAndSortedPlaces.length === 0 ? (
           <div className="py-14 text-center border-b border-[#2A2420]/10">
             <p className="font-display italic text-2xl text-[#2A2420]">
               No spots match this filter yet.
@@ -1023,30 +1199,27 @@ export const OurLittleGoaList: React.FC = () => {
               }}
               className="mt-3 text-xs font-sans uppercase tracking-[0.16em] text-[#5E8C9A] underline underline-offset-4 cursor-pointer"
             >
-              Reset Fieldbook Filters
+              Reset Filters
             </button>
           </div>
         ) : (
-          <div className="mt-10 space-y-14">
+          <div className="mt-9 space-y-12">
             {(regionFilter === 'All' || regionFilter === 'South Goa') &&
               southPlaces.length > 0 && (
                 <div>
                   <div className="flex items-baseline justify-between border-b border-[#2A2420]/12 pb-2 mb-6">
-                    <div>
-                      <span className="font-sans text-[10px] uppercase tracking-[0.22em] text-[#7A8E78]">
-                        Chapter III · January 8
-                      </span>
-                      <h3 className="font-display text-3xl font-semibold text-[#2A2420]">
-                        South Goa Collection
-                      </h3>
-                    </div>
+                    <h3 className="font-display text-3xl font-semibold text-[#2A2420]">
+                      SOUTH GOA <span className="italic font-normal text-[#7A8E78]">— JAN 8</span>
+                    </h3>
                     <span className="font-script text-xl text-[#5C524B]">
                       {southPlaces.length} {southPlaces.length === 1 ? 'spot' : 'spots'}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {southPlaces.map((place, idx) => renderPlaceCard(place, idx))}
+                    {southPlaces.map((place, idx) =>
+                      renderPlaceCard(place, idx, place.id === topSouthId)
+                    )}
                   </div>
                 </div>
               )}
@@ -1055,21 +1228,18 @@ export const OurLittleGoaList: React.FC = () => {
               northPlaces.length > 0 && (
                 <div>
                   <div className="flex items-baseline justify-between border-b border-[#2A2420]/12 pb-2 mb-6">
-                    <div>
-                      <span className="font-sans text-[10px] uppercase tracking-[0.22em] text-[#C46B4D]">
-                        Chapter IV · January 9
-                      </span>
-                      <h3 className="font-display text-3xl font-semibold text-[#2A2420]">
-                        North Goa Collection
-                      </h3>
-                    </div>
+                    <h3 className="font-display text-3xl font-semibold text-[#2A2420]">
+                      NORTH GOA <span className="italic font-normal text-[#C46B4D]">— JAN 9</span>
+                    </h3>
                     <span className="font-script text-xl text-[#5C524B]">
                       {northPlaces.length} {northPlaces.length === 1 ? 'spot' : 'spots'}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {northPlaces.map((place, idx) => renderPlaceCard(place, idx))}
+                    {northPlaces.map((place, idx) =>
+                      renderPlaceCard(place, idx, place.id === topNorthId)
+                    )}
                   </div>
                 </div>
               )}
