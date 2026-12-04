@@ -14,7 +14,8 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { FRIENDS } from '../data/tripData';
-import { GoaMemory } from '../types';
+import { FriendId, GoaMemory } from '../types';
+import { StorybookCharacterHead } from './StorybookCharacters';
 import {
   DEFAULT_SHARED_FOLDER_ID,
   DEFAULT_SHARED_FOLDER_URL,
@@ -37,7 +38,13 @@ import {
   saveMemoryToDB,
 } from '../utils/memoryStorage';
 
-export const MemoryVaultSection: React.FC = () => {
+interface MemoryVaultSectionProps {
+  selectedFriendId?: FriendId | null;
+}
+
+export const MemoryVaultSection: React.FC<MemoryVaultSectionProps> = ({
+  selectedFriendId = null,
+}) => {
   const [localMemories, setLocalMemories] = useState<GoaMemory[]>([]);
   const [driveMemories, setDriveMemories] = useState<GoaMemory[]>([]);
   const [loadingMemories, setLoadingMemories] = useState(true);
@@ -51,7 +58,10 @@ export const MemoryVaultSection: React.FC = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [caption, setCaption] = useState('');
-  const [author, setAuthor] = useState<string>(FRIENDS[0].name);
+  const [author, setAuthor] = useState<string>(() => {
+    const found = FRIENDS.find((f) => f.id === selectedFriendId);
+    return found ? found.name : FRIENDS[0].name;
+  });
   const [uploading, setUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<{
     type: 'success' | 'error' | 'info';
@@ -160,6 +170,13 @@ export const MemoryVaultSection: React.FC = () => {
       void loadFolderFromDrive(accessToken, selectedFolder.id);
     }
   }, [accessToken, selectedFolder.id, loadFolderFromDrive]);
+
+  useEffect(() => {
+    const found = FRIENDS.find((f) => f.id === selectedFriendId);
+    if (found) {
+      setAuthor(found.name);
+    }
+  }, [selectedFriendId]);
 
   useEffect(() => {
     return () => {
@@ -718,7 +735,17 @@ export const MemoryVaultSection: React.FC = () => {
                   <p className="font-script text-xl text-[#2A2420] leading-snug">
                     {mem.caption}
                   </p>
-                  <div className="flex items-center gap-1.5 text-[11px] font-sans text-[#5C524B] mt-1">
+                  <div className="flex items-center gap-2 text-[11px] font-sans text-[#5C524B] mt-1.5">
+                    {(() => {
+                      const matchedFriend = FRIENDS.find(
+                        (f) => f.name.toLowerCase() === (mem.author || '').trim().toLowerCase()
+                      );
+                      return matchedFriend ? (
+                        <div className="w-6 h-6 rounded-full bg-[#FBF7F0] border border-[#2A2420]/15 flex items-center justify-center shrink-0">
+                          <StorybookCharacterHead id={matchedFriend.id} size={18} />
+                        </div>
+                      ) : null;
+                    })()}
                     <span>{mem.author}</span>
                     <span aria-hidden="true">·</span>
                     <span>{formatIST(mem.createdAt)}</span>

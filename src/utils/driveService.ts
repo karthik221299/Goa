@@ -1,6 +1,4 @@
-import { initializeApp, getApps } from 'firebase/app';
 import {
-  getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
@@ -8,6 +6,7 @@ import {
   User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { auth } from './firebase';
 
 export const DEFAULT_SHARED_FOLDER_ID = '1PFInK3RSaOowDV7zTvhTzWuQ6IR3TPdX';
 export const DEFAULT_SHARED_FOLDER_URL =
@@ -18,9 +17,6 @@ export const DRIVE_SCOPES = [
   'https://www.googleapis.com/auth/drive.readonly',
   'https://www.googleapis.com/auth/drive.metadata.readonly',
 ];
-
-const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
-const auth = getAuth(app);
 
 const provider = new GoogleAuthProvider();
 DRIVE_SCOPES.forEach((scope) => provider.addScope(scope));

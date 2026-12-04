@@ -1,0 +1,68 @@
+{
+  "entities": {
+    "MoodVote": {
+      "title": "MoodVote",
+      "description": "Shared trip vibe preferences selected by each of the six friends for Lost & Found in Goa.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "enum": ["goa-2027"],
+          "maxLength": 20
+        },
+        "friendId": {
+          "type": "string",
+          "enum": ["karthik", "madhu", "bijesh", "purvika", "chikki", "anush"],
+          "maxLength": 20
+        },
+        "friendName": {
+          "type": "string",
+          "enum": ["Karthik", "Madhu", "Bijesh", "Purvika", "Chikki", "Anush"],
+          "maxLength": 24
+        },
+        "moods": {
+          "type": "array",
+          "description": "Selected holiday preferences from the 7 group poll options (bounded <= 7)."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "tripId",
+        "friendId",
+        "friendName",
+        "moods",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "ConnectionHealth": {
+      "title": "ConnectionHealth",
+      "description": "Read-only connection verification document.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "firestore": {
+    "/mood_votes/{friendId}": {
+      "schema": { "$ref": "#/entities/MoodVote" },
+      "description": "Real-time group mood poll votes keyed by friend character ID."
+    },
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/ConnectionHealth" },
+      "description": "Connectivity check document path."
+    }
+  }
+}

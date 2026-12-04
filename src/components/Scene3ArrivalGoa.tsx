@@ -5,7 +5,6 @@ import { GoaCabIllustration } from './IllustratedVehicles';
 import {
   BeachShackBeerVignette,
   FairyLightsBunting,
-  StorybookCharacterFigure,
 } from './StorybookCharacters';
 
 export const Scene3ArrivalGoa: React.FC = () => {
@@ -42,7 +41,7 @@ export const Scene3ArrivalGoa: React.FC = () => {
             <FairyLightsBunting />
           </div>
 
-          <div className="flex items-center justify-between gap-3 pb-3 mb-4 border-b border-[#FBF7F0]/15">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <p className="font-sans text-[10px] uppercase tracking-[0.2em] text-[#F3DDA4]">
                 Dabolim · Night 01
@@ -50,17 +49,11 @@ export const Scene3ArrivalGoa: React.FC = () => {
               <h3 className="font-display text-2xl sm:text-3xl font-semibold text-[#FBF7F0]">
                 Chill Night on the Balcony
               </h3>
+              <p className="font-script text-xl text-[#E8EEF0]/85 mt-1">
+                &ldquo;Bags dropped, warm air outside, and tomorrow we take the wheel.&rdquo;
+              </p>
             </div>
-            <BeachShackBeerVignette className="w-20 shrink-0" />
-          </div>
-
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-y-3 gap-x-2 justify-items-center py-3 bg-[#FBF7F0]/95 text-[#2A2420] px-2">
-            <StorybookCharacterFigure id="karthik" pose="clinking" />
-            <StorybookCharacterFigure id="madhu" pose="sitting" />
-            <StorybookCharacterFigure id="bijesh" pose="clinking" />
-            <StorybookCharacterFigure id="purvika" pose="camera" />
-            <StorybookCharacterFigure id="chikki" pose="sitting" />
-            <StorybookCharacterFigure id="anush" pose="clinking" />
+            <BeachShackBeerVignette className="w-24 shrink-0 self-end sm:self-center" />
           </div>
         </div>
       </div>

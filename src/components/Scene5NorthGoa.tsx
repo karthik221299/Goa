@@ -8,12 +8,12 @@ import {
   useTransform,
 } from 'motion/react';
 import { createMotionPath } from '../utils/svgMotionPath';
+import { ScootyIllustration } from './IllustratedVehicles';
 import {
   BeachShackBeerVignette,
   DiscoAndMusicDoodle,
   FairyLightsBunting,
   StorybookCharacterFigure,
-  StorybookCharacterHead,
 } from './StorybookCharacters';
 import { GoaPostageStamp } from './WatercolorArt';
 
@@ -84,10 +84,10 @@ export const Scene5NorthGoa: React.FC = () => {
     }
   });
 
-  const scootyPairs = [
-    { label: 'Karthik & Madhu', ids: ['karthik', 'madhu'] as const, color: '#C46B4D' },
-    { label: 'Bijesh & Chikki', ids: ['bijesh', 'chikki'] as const, color: '#5E8C9A' },
-    { label: 'Purvika & Anush', ids: ['purvika', 'anush'] as const, color: '#7A8E78' },
+  const scootyFleet = [
+    { label: 'Terracotta Scooty', body: '#C46B4D', accent: '#F3DDA4' },
+    { label: 'Ocean Scooty', body: '#5E8C9A', accent: '#FFFDF8' },
+    { label: 'Sage Scooty', body: '#7A8E78', accent: '#F3DDA4' },
   ];
 
   return (
@@ -100,7 +100,7 @@ export const Scene5NorthGoa: React.FC = () => {
           'linear-gradient(180deg, #FBF7F0 0%, #EFE9DC 24%, #F3DDA4 50%, #DF9B78 72%, #2B344B 90%, #232B3B 100%)',
       }}
     >
-      {/* Chapter Header — Short & Fun */}
+      {/* Chapter Header — Focused on Scooters & Coastal Roads */}
       <div className="relative z-20 pt-14 pb-5 px-4 sm:px-8 max-w-2xl mx-auto text-center space-y-4">
         <div className="inline-block bg-[#FFFDF8]/88 px-5 py-3 border border-[#2A2420]/12 shadow-xs">
           <p className="font-sans text-[11px] uppercase tracking-[0.24em] text-[#C46B4D] font-medium">
@@ -110,27 +110,21 @@ export const Scene5NorthGoa: React.FC = () => {
             JAN 9 — <span className="italic font-normal text-[#5E8C9A]">NORTH GOA</span>
           </h2>
           <p className="font-script text-2xl text-[#5C524B] mt-1">
-            &ldquo;More beaches. More chaos. Less responsibility.&rdquo;
+            &ldquo;Three scooters, salty hair, and beach shacks til midnight.&rdquo;
           </p>
         </div>
 
-        {/* 3 Scooter Pairs */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-xl mx-auto">
-          {scootyPairs.map((pair) => (
+        {/* 3 Scooter Trio Showcase */}
+        <div className="grid grid-cols-3 gap-2.5 max-w-xl mx-auto">
+          {scootyFleet.map((scoot) => (
             <div
-              key={pair.label}
-              className="postcard-surface px-3 py-2 flex items-center justify-center gap-2.5"
+              key={scoot.label}
+              className="postcard-surface px-2.5 py-2.5 flex flex-col items-center justify-center gap-1"
             >
-              <div className="flex items-center -space-x-1 shrink-0">
-                <StorybookCharacterHead id={pair.ids[0]} size={26} />
-                <StorybookCharacterHead id={pair.ids[1]} size={26} />
-              </div>
-              <div className="text-left">
-                <span className="block w-5 h-1 rounded-full mb-0.5" style={{ backgroundColor: pair.color }} />
-                <span className="font-display text-sm font-semibold text-[#2A2420] whitespace-nowrap">
-                  {pair.label}
-                </span>
-              </div>
+              <ScootyIllustration bodyColor={scoot.body} accentColor={scoot.accent} />
+              <span className="font-sans text-[9px] sm:text-[10px] uppercase tracking-[0.14em] text-[#5C524B]">
+                {scoot.label}
+              </span>
             </div>
           ))}
         </div>

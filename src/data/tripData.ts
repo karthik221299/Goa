@@ -1,10 +1,4 @@
-import {
-  ExpenseCategory,
-  FriendCharacter,
-  GoaPlace,
-  GoaPlaceCategory,
-  RoadStop,
-} from '../types';
+import { FriendCharacter, MoodOption } from '../types';
 
 export const FRIENDS: FriendCharacter[] = [
   {
@@ -12,7 +6,7 @@ export const FRIENDS: FriendCharacter[] = [
     name: 'Karthik',
     nickname: 'Trip Driver',
     vibe: 'Holds the car keys, the route, and everyone’s sunglasses.',
-    secretNote: 'Already checked South Goa beach parking spots on Street View.',
+    secretNote: 'Already mentally mapped every palm-lined bend in South Goa.',
     avatarUrl: '/src/assets/images/avatar_karthik_cartoon_1796356868056.jpg',
     accentColor: '#C46B4D',
     seatLabel: 'Driver Seat',
@@ -69,230 +63,28 @@ export const FRIENDS: FriendCharacter[] = [
   },
 ];
 
-export const GOA_PLACE_CATEGORIES: GoaPlaceCategory[] = [
-  'Cafe',
-  'Restaurant',
-  'Beach',
-  'Bar',
-  'Sunset Spot',
-  'Activity',
-];
-
-export const INITIAL_GOA_PLACES: GoaPlace[] = [
-  {
-    id: 'place-south-1',
-    region: 'South Goa',
-    name: 'Agonda Crescent Shore',
-    category: 'Beach',
-    mapsUrl: 'https://maps.google.com/?q=Agonda+Beach+Goa',
-    budget: '₹400 coconuts & loungers',
-    suggestedBy: 'karthik',
-    notes: 'Quiet morning swim under tall casuarina trees before the afternoon breeze.',
-    votes: 5,
-    isFavorite: true,
-    isVisited: false,
-    createdAt: '2026-12-01T09:00:00Z',
-  },
-  {
-    id: 'place-south-2',
-    region: 'South Goa',
-    name: 'Martin’s Corner, Betalbatim',
-    category: 'Restaurant',
-    mapsUrl: 'https://maps.google.com/?q=Martins+Corner+Betalbatim+Goa',
-    budget: '₹2,800 for six',
-    suggestedBy: 'bijesh',
-    notes: 'Mandatory butter garlic crab, prawn curry, and warm poi bread.',
-    votes: 6,
-    isFavorite: true,
-    isVisited: false,
-    createdAt: '2026-12-01T09:10:00Z',
-  },
-  {
-    id: 'place-south-3',
-    region: 'South Goa',
-    name: 'Cabo de Rama Pebble Cove',
-    category: 'Sunset Spot',
-    mapsUrl: 'https://maps.google.com/?q=Cabo+de+Rama+Fort+Goa',
-    budget: 'Free + ₹300 chai stop',
-    suggestedBy: 'madhu',
-    notes: 'Park near the fort walls and climb down for the clearest apricot sunset.',
-    votes: 4,
-    isFavorite: false,
-    isVisited: false,
-    createdAt: '2026-12-01T09:20:00Z',
-  },
-  {
-    id: 'place-south-4',
-    region: 'South Goa',
-    name: 'Zest Cafe, Palolem',
-    category: 'Cafe',
-    mapsUrl: 'https://maps.google.com/?q=Zest+Cafe+Palolem+Goa',
-    budget: '₹1,600 brunch',
-    suggestedBy: 'purvika',
-    notes: 'Sun-dappled courtyard, iced lattes, and smooth bowls after a dip.',
-    votes: 3,
-    isFavorite: false,
-    isVisited: false,
-    createdAt: '2026-12-01T09:30:00Z',
-  },
-  {
-    id: 'place-north-1',
-    region: 'North Goa',
-    name: 'Artjuna Garden Cafe, Anjuna',
-    category: 'Cafe',
-    mapsUrl: 'https://maps.google.com/?q=Artjuna+Cafe+Anjuna+Goa',
-    budget: '₹2,100 breakfast',
-    suggestedBy: 'chikki',
-    notes: 'Shakshuka, cold brew, and browsing little linen stalls in the garden.',
-    votes: 5,
-    isFavorite: true,
-    isVisited: false,
-    createdAt: '2026-12-01T10:00:00Z',
-  },
-  {
-    id: 'place-north-2',
-    region: 'North Goa',
-    name: 'Vagator Red Cliffs',
-    category: 'Beach',
-    mapsUrl: 'https://maps.google.com/?q=Vagator+Beach+Goa',
-    budget: 'Free · Scooter parking ₹50',
-    suggestedBy: 'anush',
-    notes: 'Park the three scooters by the palms and watch waves crash below.',
-    votes: 4,
-    isFavorite: false,
-    isVisited: false,
-    createdAt: '2026-12-01T10:15:00Z',
-  },
-  {
-    id: 'place-north-3',
-    region: 'North Goa',
-    name: 'Joseph Bar, Fontainhas',
-    category: 'Bar',
-    mapsUrl: 'https://maps.google.com/?q=Joseph+Bar+Fontainhas+Goa',
-    budget: '₹2,400 evening round',
-    suggestedBy: 'anush',
-    notes: 'Tiny heritage corner bar tucked beside yellow Portuguese walls.',
-    votes: 5,
-    isFavorite: true,
-    isVisited: false,
-    createdAt: '2026-12-01T10:25:00Z',
-  },
-  {
-    id: 'place-north-4',
-    region: 'North Goa',
-    name: 'Chapora Fort Golden Hour',
-    category: 'Activity',
-    mapsUrl: 'https://maps.google.com/?q=Chapora+Fort+Goa',
-    budget: 'Free · Nimbu soda ₹60',
-    suggestedBy: 'karthik',
-    notes: 'Short climb up the laterite stones for the classic Dil Chahta Hai panorama.',
-    votes: 6,
-    isFavorite: false,
-    isVisited: false,
-    createdAt: '2026-12-01T10:35:00Z',
-  },
-];
-
-export const HANDWRITTEN_GROUP_JOKES: { author: string; note: string }[] = [
-  {
-    author: 'Karthik',
-    note: 'Rule 01: Nobody asks "are we there yet?" before Hubballi.',
-  },
-  {
-    author: 'Chikki',
-    note: 'I am not late, I am arriving in Goa standard time.',
-  },
-  {
-    author: 'Bijesh',
-    note: 'My entire packing list is two linen shirts and restaurant bookmarks.',
-  },
-  {
-    author: 'Madhu',
-    note: 'If the sky turns apricot, the car stops. Non-negotiable.',
-  },
-  {
-    author: 'Purvika',
-    note: 'Pretend I am not holding a camera. That is always the best photo.',
-  },
-  {
-    author: 'Anush',
-    note: 'Leaving Bangalore emails on read until January 11.',
-  },
-];
-
-export const GROUP_CHALLENGES: { id: string; title: string; detail: string }[] = [
-  {
-    id: 'ch-1',
-    title: 'Postcard Before Dawn',
-    detail: 'Catch at least one quiet morning walk on the sand before 7:30 AM.',
-  },
-  {
-    id: 'ch-2',
-    title: 'Zero Work Notifications',
-    detail: 'Mute every office thread until the Vande Bharat crosses back into Karnataka.',
-  },
-  {
-    id: 'ch-3',
-    title: 'The Mystery Bakery Stop',
-    detail: 'Order the warm Goan poi or bebinca from a tiny roadside bakery chosen blindly.',
-  },
-  {
-    id: 'ch-4',
-    title: 'Six Signatures on One Napkin',
-    detail: 'Get everyone to doodle their trip highlight at our final dinner table.',
-  },
-];
-
-export const DEFAULT_SOUTH_GOA_STOPS: RoadStop[] = [
-  {
-    id: 'stop-1',
-    timeWindow: 'Morning',
-    name: 'Colva & Benaulim',
-    note: 'Barefoot morning walk, salt air, and iced coffee before noon.',
-    kind: 'beach',
-  },
-  {
-    id: 'stop-2',
-    timeWindow: 'Midday',
-    name: 'Garden Cafe Stop',
-    note: 'Slow seafood lunch under bougainvillea shade and warm breeze.',
-    kind: 'cafe',
-  },
-  {
-    id: 'stop-3',
-    timeWindow: 'Afternoon',
-    name: 'Palolem & Agonda',
-    note: 'Quiet crescent bays, palm shadows, and unhurried swims.',
-    kind: 'photo',
-  },
-  {
-    id: 'stop-4',
-    timeWindow: 'Dusk',
-    name: 'Cabo de Rama Cliffs',
-    note: 'Watching the Arabian Sea turn warm apricot before driving back.',
-    kind: 'sunset',
-  },
-];
-
-export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
-  'Accommodation',
-  'Travel',
-  'Fuel',
-  'Food',
-  'Cafes',
-  'Beach Activities',
-  'Shopping',
-  'Miscellaneous',
+export const MOOD_OPTIONS: {
+  id: MoodOption;
+  caption: string;
+  accent: string;
+}[] = [
+  { id: 'Beach hopping', caption: 'Barefoot morning coves & calm waves', accent: '#5E8C9A' },
+  { id: 'Cafe hopping', caption: 'Iced coffees under bougainvillea shade', accent: '#C46B4D' },
+  { id: 'Coastal drives', caption: 'Windows down along palm-lined roads', accent: '#7A8E78' },
+  { id: 'Sunset spots', caption: 'Apricot skies & cliffside horizons', accent: '#D4A857' },
+  { id: 'Party and nightlife', caption: 'Fairy lights, beach shacks & late nights', accent: '#C46B4D' },
+  { id: 'Relaxing', caption: 'Slow mornings, naps & unhurried days', accent: '#5E8C9A' },
+  { id: 'Trying local food', caption: 'Warm poi, garlic prawns & Goan curries', accent: '#7A8E78' },
 ];
 
 export const STORY_SCENES = [
   { id: 'scene-1', label: 'Invitation', short: 'Cover' },
-  { id: 'meet-gang', label: 'The Six Friends', short: 'Friends' },
   { id: 'scene-2', label: 'Jan 7 · The Train', short: 'Train' },
   { id: 'scene-3', label: 'Jan 7 · Dabolim', short: 'Dabolim' },
   { id: 'scene-4', label: 'Jan 8 · South Goa', short: 'South Goa' },
   { id: 'scene-5', label: 'Jan 9 · North Goa', short: 'North Goa' },
   { id: 'scene-6', label: 'Jan 10 · Homeward', short: 'Return' },
-  { id: 'goa-list', label: 'Our Little Goa List', short: 'Goa List' },
+  { id: 'moodboard', label: 'The Goa Moodboard', short: 'Moodboard' },
+  { id: 'mood-poll', label: 'What Are We In The Mood For?', short: 'Mood Poll' },
   { id: 'memories', label: 'Our Little Memories', short: 'Memories' },
 ];

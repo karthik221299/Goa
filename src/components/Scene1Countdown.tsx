@@ -1,11 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import { Clock, ArrowDown } from 'lucide-react';
+import { Clock, ArrowDown, RefreshCw } from 'lucide-react';
+import { FRIENDS } from '../data/tripData';
+import { FriendId } from '../types';
+import { CharacterSelectorGate } from './CharacterSelectorGate';
+import { StorybookCharacterHead } from './StorybookCharacters';
 import { GoaPostageStamp } from './WatercolorArt';
 
 interface Scene1CountdownProps {
   isOpen: boolean;
+  selectedFriendId: FriendId | null;
+  isPickingCharacter: boolean;
+  welcomeMessage: string | null;
   onOpenEnvelope: () => void;
+  onSelectFriend: (id: FriendId) => void;
+  onRequestSwitchCharacter: () => void;
+  onCancelSwitchCharacter: () => void;
   onStartStory: () => void;
 }
 
@@ -33,7 +43,13 @@ function computeISTCountdown(timeHHMM: string): TimeRemaining {
 
 export const Scene1Countdown: React.FC<Scene1CountdownProps> = ({
   isOpen,
+  selectedFriendId,
+  isPickingCharacter,
+  welcomeMessage,
   onOpenEnvelope,
+  onSelectFriend,
+  onRequestSwitchCharacter,
+  onCancelSwitchCharacter,
   onStartStory,
 }) => {
   const prefersReducedMotion = useReducedMotion();
@@ -61,6 +77,9 @@ export const Scene1Countdown: React.FC<Scene1CountdownProps> = ({
     const h12 = h % 12 === 0 ? 12 : h % 12;
     return `${String(h12).padStart(2, '0')}:${(mStr || '00').padStart(2, '0')} ${suffix} IST`;
   })();
+
+  const selectedFriend = FRIENDS.find((f) => f.id === selectedFriendId) || null;
+  const showSelector = isOpen && (!selectedFriendId || isPickingCharacter);
 
   return (
     <section
@@ -117,8 +136,8 @@ export const Scene1Countdown: React.FC<Scene1CountdownProps> = ({
         </p>
       </header>
 
-      {/* Main Envelope -> Sliding Postcard Experience */}
-      <div className="relative z-20 w-full max-w-md mx-auto my-auto py-4">
+      {/* Main Envelope -> Character Selector -> Sliding Postcard Experience */}
+      <div className="relative z-20 w-full max-w-xl mx-auto my-auto py-4">
         <AnimatePresence mode="wait">
           {!isOpen ? (
             <motion.div
@@ -127,7 +146,7 @@ export const Scene1Countdown: React.FC<Scene1CountdownProps> = ({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -24, scale: 0.96 }}
               transition={{ duration: 0.45 }}
-              className="flex flex-col items-center text-center"
+              className="flex flex-col items-center text-center max-w-md mx-auto"
             >
               {/* Vintage Envelope Illustration */}
               <div className="relative w-full max-w-[340px] aspect-[1.42/1] bg-[#F6EDE0] border border-[#2A2420]/20 shadow-[0_22px_50px_rgba(42,36,32,0.12)] p-5 flex flex-col justify-between">
@@ -186,24 +205,52 @@ export const Scene1Countdown: React.FC<Scene1CountdownProps> = ({
                 OPEN YOUR INVITATION
               </button>
             </motion.div>
+          ) : showSelector ? (
+            <CharacterSelectorGate
+              currentFriendId={selectedFriendId}
+              onSelectFriend={onSelectFriend}
+              onCancelSwitch={selectedFriendId ? onCancelSwitchCharacter : undefined}
+            />
           ) : (
             <motion.div
               key="slid-out-postcard"
               initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 42, scale: 0.94 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-              className="postcard-surface p-5 sm:p-8 relative text-center"
+              className="postcard-surface p-5 sm:p-8 relative text-center max-w-md mx-auto"
             >
               <div
                 aria-hidden="true"
                 className="absolute -top-2.5 left-1/2 -translate-x-1/2 w-16 h-4 washi-tape -rotate-1 pointer-events-none"
               />
 
-              <div className="flex justify-end mb-2">
-                <GoaPostageStamp label="JAN 7–10" sub="GOA POSTCARD" className="rotate-2 scale-90 origin-top-right" />
+              {/* Top Row: Selected Friend Greeting + Postage Stamp */}
+              <div className="flex items-start justify-between gap-2 mb-2">
+                {selectedFriend ? (
+                  <div className="inline-flex items-center gap-2 bg-[#FBF7F0] border border-[#2A2420]/15 px-2.5 py-1.5 text-left">
+                    <StorybookCharacterHead id={selectedFriend.id} size={26} />
+                    <div>
+                      <p className="font-script text-base text-[#2A2420] leading-none">
+                        {welcomeMessage || `Hey ${selectedFriend.name}!`}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={onRequestSwitchCharacter}
+                        className="inline-flex items-center gap-1 font-sans text-[9px] uppercase tracking-[0.14em] text-[#5E8C9A] hover:text-[#C46B4D] underline underline-offset-2 cursor-pointer mt-0.5"
+                      >
+                        <RefreshCw className="w-2.5 h-2.5" />
+                        <span>Switch character</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <span />
+                )}
+
+                <GoaPostageStamp label="JAN 7–10" sub="GOA POSTCARD" className="rotate-2 scale-90 origin-top-right shrink-0" />
               </div>
 
-              <h1 className="font-display text-4xl sm:text-5xl font-semibold tracking-tight text-[#2A2420] leading-[0.98]">
+              <h1 className="font-display text-4xl sm:text-5xl font-semibold tracking-tight text-[#2A2420] leading-[0.98] mt-2">
                 LOST &amp; FOUND <span className="italic font-normal text-[#C46B4D]">IN GOA</span>
               </h1>
 

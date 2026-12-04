@@ -7,16 +7,9 @@ import {
   useSpring,
   useTransform,
 } from 'motion/react';
-import { RoadStop } from '../types';
 import { createMotionPath } from '../utils/svgMotionPath';
-import { RoadtripMusicBar } from './RoadtripMusicBar';
-import { StorybookCharacterFigure } from './StorybookCharacters';
+import { StorybookCharacterHead } from './StorybookCharacters';
 import { GoaPostageStamp } from './WatercolorArt';
-
-interface Scene4SouthGoaProps {
-  stops: RoadStop[];
-  onUpdateStop: (stopId: string, name: string, note: string) => void;
-}
 
 const SOUTH_ROAD_SEGMENTS = [
   { p0: { x: 200, y: 45 }, c1: { x: 185, y: 145 }, c2: { x: 102, y: 180 }, p1: { x: 112, y: 315 } },
@@ -26,7 +19,7 @@ const SOUTH_ROAD_SEGMENTS = [
   { p0: { x: 272, y: 1225 }, c1: { x: 258, y: 1325 }, c2: { x: 205, y: 1355 }, p1: { x: 200, y: 1410 } },
 ];
 
-export const Scene4SouthGoa: React.FC<Scene4SouthGoaProps> = () => {
+export const Scene4SouthGoa: React.FC = () => {
   const sectionRef = useRef<HTMLElement>(null);
   const suvRef = useRef<SVGGElement>(null);
   const prefersReducedMotion = useReducedMotion();
@@ -93,22 +86,31 @@ export const Scene4SouthGoa: React.FC<Scene4SouthGoaProps> = () => {
           </p>
         </div>
 
-        {/* Six Friends Getting Ready */}
-        <div className="postcard-surface p-4 max-w-xl mx-auto">
-          <p className="font-sans text-[10px] uppercase tracking-[0.2em] text-[#7A8E78] mb-2">
-            Morning · Getting Ready &amp; Hopping In
-          </p>
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 justify-items-center">
-            <StorybookCharacterFigure id="karthik" pose="waving" scale={0.92} />
-            <StorybookCharacterFigure id="madhu" pose="beach" scale={0.92} />
-            <StorybookCharacterFigure id="bijesh" pose="standing" scale={0.92} />
-            <StorybookCharacterFigure id="purvika" pose="camera" scale={0.92} />
-            <StorybookCharacterFigure id="chikki" pose="cheering" scale={0.92} />
-            <StorybookCharacterFigure id="anush" pose="standing" scale={0.92} />
+        {/* Compact Karthik Driving Badge — keeps focus on road & scenery */}
+        <div className="postcard-surface px-4 py-3 max-w-md mx-auto flex items-center justify-center gap-3.5">
+          <div className="relative flex items-center justify-center w-12 h-12 rounded-full bg-[#E5EDF0] border border-[#2A2420]/15 shrink-0">
+            <StorybookCharacterHead id="karthik" size={34} />
+            {/* Tiny Steering Wheel */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="w-5 h-5 text-[#2A2420] -ml-2 mt-4"
+            >
+              <circle cx="12" cy="12" r="8" fill="#FBF7F0" stroke="currentColor" strokeWidth="2.2" />
+              <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+              <line x1="5" y1="12" x2="19" y2="12" stroke="currentColor" strokeWidth="1.8" />
+              <line x1="12" y1="12" x2="12" y2="19" stroke="currentColor" strokeWidth="1.8" />
+            </svg>
+          </div>
+          <div className="text-left">
+            <p className="font-sans text-[10px] uppercase tracking-[0.2em] text-[#7A8E78]">
+              At the Wheel
+            </p>
+            <p className="font-script text-xl text-[#2A2420] leading-snug">
+              Karthik driving · five navigators arguing over the aux cord
+            </p>
           </div>
         </div>
-
-        <RoadtripMusicBar />
       </div>
 
       {/* Vertical Winding South Goa Coastal Road */}
@@ -217,24 +219,21 @@ export const Scene4SouthGoa: React.FC<Scene4SouthGoaProps> = () => {
         </svg>
       </div>
 
-      {/* Beach Sunset Closer */}
-      <div className="relative z-20 max-w-2xl mx-auto px-4 sm:px-8 pb-14 pt-2">
-        <div className="postcard-surface p-5 sm:p-6">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <h3 className="font-display text-2xl sm:text-3xl font-semibold text-[#2A2420]">
+      {/* Beach Sunset Scenic Closer */}
+      <div className="relative z-20 max-w-xl mx-auto px-4 sm:px-8 pb-14 pt-2">
+        <div className="postcard-surface p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="text-center sm:text-left">
+            <p className="font-sans text-[10px] uppercase tracking-[0.2em] text-[#C46B4D]">
+              Colva · Palolem · Cabo de Rama
+            </p>
+            <h3 className="font-display text-2xl sm:text-3xl font-semibold text-[#2A2420] mt-0.5">
               Golden Hour by the Cove
             </h3>
-            <GoaPostageStamp label="SOUTH GOA" sub="JAN 8" className="-rotate-2 shrink-0" />
+            <p className="font-script text-xl text-[#5C524B] mt-1">
+              &ldquo;Salt hair, warm breeze, and tangerine skies all the way back.&rdquo;
+            </p>
           </div>
-
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 justify-items-center py-3 border-y border-[#2A2420]/10 bg-[#FBF7F0]/60">
-            <StorybookCharacterFigure id="karthik" pose="beach" />
-            <StorybookCharacterFigure id="madhu" pose="cheering" />
-            <StorybookCharacterFigure id="bijesh" pose="beach" />
-            <StorybookCharacterFigure id="purvika" pose="camera" />
-            <StorybookCharacterFigure id="chikki" pose="waving" />
-            <StorybookCharacterFigure id="anush" pose="clinking" />
-          </div>
+          <GoaPostageStamp label="SOUTH GOA" sub="JAN 8" className="-rotate-2 shrink-0" />
         </div>
       </div>
     </section>
