@@ -1,4 +1,4 @@
-import { FriendCharacter, MoodOption } from '../types';
+import { FriendCharacter } from '../types';
 
 export const FRIENDS: FriendCharacter[] = [
   {
@@ -63,20 +63,6 @@ export const FRIENDS: FriendCharacter[] = [
   },
 ];
 
-export const MOOD_OPTIONS: {
-  id: MoodOption;
-  caption: string;
-  accent: string;
-}[] = [
-  { id: 'Beach hopping', caption: 'Barefoot morning coves & calm waves', accent: '#5E8C9A' },
-  { id: 'Cafe hopping', caption: 'Iced coffees under bougainvillea shade', accent: '#C46B4D' },
-  { id: 'Coastal drives', caption: 'Windows down along palm-lined roads', accent: '#7A8E78' },
-  { id: 'Sunset spots', caption: 'Apricot skies & cliffside horizons', accent: '#D4A857' },
-  { id: 'Party and nightlife', caption: 'Fairy lights, beach shacks & late nights', accent: '#C46B4D' },
-  { id: 'Relaxing', caption: 'Slow mornings, naps & unhurried days', accent: '#5E8C9A' },
-  { id: 'Trying local food', caption: 'Warm poi, garlic prawns & Goan curries', accent: '#7A8E78' },
-];
-
 export const STORY_SCENES = [
   { id: 'scene-1', label: 'Invitation', short: 'Cover' },
   { id: 'scene-2', label: 'Jan 7 · The Train', short: 'Train' },
@@ -85,5 +71,4 @@ export const STORY_SCENES = [
   { id: 'scene-5', label: 'Jan 9 · North Goa', short: 'North Goa' },
   { id: 'scene-6', label: 'Jan 10 · Homeward', short: 'Return' },
   { id: 'moodboard', label: 'The Goa Moodboard', short: 'Moodboard' },
-  { id: 'mood-poll', label: 'What Are We In The Mood For?', short: 'Mood Poll' },
 ];

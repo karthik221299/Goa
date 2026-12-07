@@ -10,7 +10,7 @@ import { Scene4SouthGoa } from './components/Scene4SouthGoa';
 import { Scene5NorthGoa } from './components/Scene5NorthGoa';
 import { Scene6ReturnFinale } from './components/Scene6ReturnFinale';
 import { GoaMoodboardSection } from './components/GoaMoodboardSection';
-import { MoodPollSection } from './components/MoodPollSection';
+import { GoaPostageStamp } from './components/WatercolorArt';
 
 const SELECTED_FRIEND_KEY = 'goa_selected_friend_v1';
 
@@ -68,11 +68,6 @@ export default function App() {
     }
   };
 
-  const handleRequestSwitchCharacter = () => {
-    setIsPickingCharacter(true);
-    window.setTimeout(() => jumpToSection('scene-1'), 50);
-  };
-
   const storyReady = invitationOpened && Boolean(selectedFriendId) && !isPickingCharacter;
 
   return (
@@ -110,15 +105,30 @@ export default function App() {
               <Scene6ReturnFinale
                 onReplay={() => jumpToSection('scene-1')}
                 onJumpToMoodboard={() => jumpToSection('moodboard')}
-                onJumpToMoodPoll={() => jumpToSection('mood-poll')}
               />
 
               <GoaMoodboardSection />
 
-              <MoodPollSection
-                selectedFriendId={selectedFriendId}
-                onRequestSwitchCharacter={handleRequestSwitchCharacter}
-              />
+              {/* Cute Closing Tagline Sign-Off */}
+              <section className="py-14 sm:py-16 px-4 sm:px-8 border-t border-[#2A2420]/10 bg-[#F5EFE4] paper-grain">
+                <div className="max-w-2xl mx-auto postcard-surface p-6 sm:p-9 text-center relative">
+                  <div
+                    aria-hidden="true"
+                    className="absolute -top-2.5 left-1/2 -translate-x-1/2 w-16 h-4 washi-tape -rotate-1 pointer-events-none"
+                  />
+
+                  <div className="flex justify-center mb-3">
+                    <GoaPostageStamp label="SEE YOU THERE" sub="JAN 7–10" className="-rotate-2" />
+                  </div>
+
+                  <p className="font-display italic text-2xl sm:text-3xl text-[#2A2420] leading-snug">
+                    &ldquo;Sunscreen in one hand, iced coffee in the other, and zero alarms set.&rdquo;
+                  </p>
+                  <p className="font-script text-2xl sm:text-3xl text-[#C46B4D] mt-3 leading-snug">
+                    Goa isn&rsquo;t ready for the six of us — pack your sunglasses &amp; meet us on the train!
+                  </p>
+                </div>
+              </section>
             </>
           )}
         </main>
@@ -128,21 +138,24 @@ export default function App() {
             <p className="font-display italic text-lg text-[#2A2420]">
               Lost &amp; Found in Goa · January 7–10, 2027
             </p>
-            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs font-sans uppercase tracking-[0.16em] text-[#5C524B]">
+            <p className="font-script text-xl text-[#5C524B]">
+              Six friends. Salty air. Questionable decisions guaranteed.
+            </p>
+            <div className="pt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs font-sans uppercase tracking-[0.16em] text-[#5C524B]">
+              <button
+                type="button"
+                onClick={() => jumpToSection('scene-1')}
+                className="hover:text-[#2A2420] underline underline-offset-4 cursor-pointer"
+              >
+                Back to Top
+              </button>
+              <span aria-hidden="true">·</span>
               <button
                 type="button"
                 onClick={() => jumpToSection('moodboard')}
                 className="hover:text-[#2A2420] underline underline-offset-4 cursor-pointer"
               >
-                Moodboard
-              </button>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={() => jumpToSection('mood-poll')}
-                className="hover:text-[#2A2420] underline underline-offset-4 cursor-pointer"
-              >
-                Mood Poll
+                The Moodboard
               </button>
             </div>
           </footer>

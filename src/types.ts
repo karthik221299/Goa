@@ -10,20 +10,3 @@ export interface FriendCharacter {
   accentColor: string;
   seatLabel: string;
 }
-
-export type MoodOption =
-  | 'Beach hopping'
-  | 'Cafe hopping'
-  | 'Coastal drives'
-  | 'Sunset spots'
-  | 'Party and nightlife'
-  | 'Relaxing'
-  | 'Trying local food';
-
-export interface MoodVote {
-  tripId: 'goa-2027';
-  friendId: FriendId;
-  friendName: string;
-  moods: MoodOption[];
-  updatedAt?: string;
-}
