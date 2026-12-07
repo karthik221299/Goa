@@ -1,95 +1,96 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { User } from 'firebase/auth';
-import {
-  collection,
-  doc,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  where,
-} from 'firebase/firestore';
-import { Check, Sparkles } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Check, RefreshCw, Sparkles } from 'lucide-react';
 import { FRIENDS, MOOD_OPTIONS } from '../data/tripData';
 import { FriendId, MoodOption, MoodVote } from '../types';
-import {
-  db,
-  handleFirestoreError,
-  isFirebaseConfigured,
-  OperationType,
-  signInWithGoogle,
-} from '../utils/firebase';
 import { StorybookCharacterHead } from './StorybookCharacters';
 import { GoaPostageStamp } from './WatercolorArt';
 
 interface MoodPollSectionProps {
   selectedFriendId: FriendId | null;
-  currentUser: User | null;
-  authReady: boolean;
+  onRequestSwitchCharacter: () => void;
 }
+
+const LOCAL_CACHE_KEY = 'goa_mood_votes_cache_v1';
 
 export const MoodPollSection: React.FC<MoodPollSectionProps> = ({
   selectedFriendId,
-  currentUser,
-  authReady,
+  onRequestSwitchCharacter,
 }) => {
-  const [votesByFriend, setVotesByFriend] = useState<Partial<Record<FriendId, MoodVote>>>({});
-  const [activeFriendId, setActiveFriendId] = useState<FriendId>(
-    selectedFriendId || 'karthik'
-  );
+  const [votesByFriend, setVotesByFriend] = useState<Partial<Record<FriendId, MoodVote>>>(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_CACHE_KEY);
+      if (saved) return JSON.parse(saved) as Partial<Record<FriendId, MoodVote>>;
+    } catch {
+      // Ignore cache read error
+    }
+    return {};
+  });
   const [saving, setSaving] = useState(false);
-  const [signingIn, setSigningIn] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [fatalError, setFatalError] = useState<Error | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  if (fatalError) {
-    throw fatalError;
-  }
-
-  useEffect(() => {
-    if (selectedFriendId) {
-      setActiveFriendId(selectedFriendId);
+  const applyServerVotes = useCallback((votes: Partial<Record<FriendId, MoodVote>>) => {
+    setVotesByFriend(votes);
+    try {
+      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(votes));
+    } catch {
+      // Ignore storage error
     }
-  }, [selectedFriendId]);
+  }, []);
 
-  useEffect(() => {
-    if (!authReady || !currentUser || !isFirebaseConfigured()) {
-      setVotesByFriend({});
-      return;
-    }
-
-    const q = query(
-      collection(db, 'mood_votes'),
-      where('tripId', '==', 'goa-2027')
-    );
-
-    const unsub = onSnapshot(
-      q,
-      (snapshot) => {
-        const next: Partial<Record<FriendId, MoodVote>> = {};
-        snapshot.forEach((docSnap) => {
-          const data = docSnap.data() as MoodVote;
-          if (FRIENDS.some((f) => f.id === data.friendId)) {
-            next[data.friendId] = data;
-          }
-        });
-        setVotesByFriend(next);
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'mood_votes');
-        } catch (wrapped) {
-          setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-        }
+  const fetchVotes = useCallback(async () => {
+    try {
+      const res = await fetch('/api/mood-votes');
+      if (!res.ok) return;
+      const data = (await res.json()) as { votes?: Partial<Record<FriendId, MoodVote>> };
+      if (data?.votes) {
+        applyServerVotes(data.votes);
       }
-    );
+    } catch {
+      // Silent retry via stream / interval
+    }
+  }, [applyServerVotes]);
 
-    return () => unsub();
-  }, [authReady, currentUser]);
+  useEffect(() => {
+    void fetchVotes();
+
+    let source: EventSource | null = null;
+    if (typeof EventSource !== 'undefined') {
+      source = new EventSource('/api/mood-votes/stream');
+      source.onmessage = (event) => {
+        try {
+          const parsed = JSON.parse(event.data) as {
+            votes?: Partial<Record<FriendId, MoodVote>>;
+          };
+          if (parsed?.votes) {
+            applyServerVotes(parsed.votes);
+          }
+        } catch {
+          // Ignore malformed SSE frame
+        }
+      };
+    }
+
+    const pollTimer = window.setInterval(() => {
+      void fetchVotes();
+    }, 6000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchVotes();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      source?.close();
+      window.clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [applyServerVotes, fetchVotes]);
 
   const activeFriend = useMemo(
-    () => FRIENDS.find((f) => f.id === activeFriendId) || FRIENDS[0],
-    [activeFriendId]
+    () => FRIENDS.find((f) => f.id === selectedFriendId) || FRIENDS[0],
+    [selectedFriendId]
   );
 
   const activeSelection = useMemo<MoodOption[]>(
@@ -98,49 +99,46 @@ export const MoodPollSection: React.FC<MoodPollSectionProps> = ({
   );
 
   const handleToggleMood = async (mood: MoodOption) => {
-    if (!currentUser) {
-      setAuthError('Sign in with Google first to save your Goa mood picks.');
-      return;
-    }
-
     const exists = activeSelection.includes(mood);
     const updatedMoods = exists
       ? activeSelection.filter((m) => m !== mood)
       : [...activeSelection, mood];
 
-    setSaving(true);
-    setAuthError(null);
-
-    try {
-      const ref = doc(db, 'mood_votes', activeFriend.id);
-      await setDoc(ref, {
+    const prevVotes = votesByFriend;
+    const optimistic: Partial<Record<FriendId, MoodVote>> = {
+      ...votesByFriend,
+      [activeFriend.id]: {
         tripId: 'goa-2027',
         friendId: activeFriend.id,
         friendName: activeFriend.name,
         moods: updatedMoods,
-        updatedByUid: currentUser.uid,
-        updatedAt: serverTimestamp(),
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    applyServerVotes(optimistic);
+    setSaving(true);
+    setSaveError(null);
+
+    try {
+      const res = await fetch(`/api/mood-votes/${encodeURIComponent(activeFriend.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ moods: updatedMoods }),
       });
-    } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.WRITE, `mood_votes/${activeFriend.id}`);
-      } catch (wrapped) {
-        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+
+      if (!res.ok) {
+        throw new Error('Could not save your mood pick right now.');
       }
+
+      const data = (await res.json()) as { votes?: Partial<Record<FriendId, MoodVote>> };
+      if (data?.votes) {
+        applyServerVotes(data.votes);
+      }
+    } catch (err) {
+      applyServerVotes(prevVotes);
+      setSaveError(err instanceof Error ? err.message : 'Could not sync your pick.');
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleGoogleSignIn = async () => {
-    setSigningIn(true);
-    setAuthError(null);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
-    } finally {
-      setSigningIn(false);
     }
   };
 
@@ -173,13 +171,13 @@ export const MoodPollSection: React.FC<MoodPollSectionProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8 pb-5 border-b border-[#2A2420]/12">
           <div>
             <p className="font-sans text-[11px] uppercase tracking-[0.24em] text-[#7A8E78] font-medium">
-              Shared Group Vibe Check · Multi-Select
+              Shared Group Vibe Check · No Sign-In Needed
             </p>
             <h2 className="font-display text-4xl sm:text-5xl font-semibold text-[#2A2420] leading-tight mt-1 tracking-tight">
               WHAT ARE WE IN THE <span className="italic font-normal text-[#C46B4D]">MOOD FOR?</span>
             </h2>
             <p className="font-serif text-sm text-[#5C524B] mt-1.5 max-w-xl">
-              Tap as many Goa moods as you are craving — everyone&rsquo;s picks show up live below.
+              Tap as many Goa moods as you are craving — your picks sync live under your character for all six friends.
             </p>
           </div>
 
@@ -190,62 +188,39 @@ export const MoodPollSection: React.FC<MoodPollSectionProps> = ({
           />
         </div>
 
-        {/* Auth Gate Banner if Signed Out */}
-        {authReady && !currentUser && (
-          <div className="mb-8 postcard-surface p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <p className="font-display text-xl font-semibold text-[#2A2420]">
-                Sign in with Google to vote &amp; see everyone&rsquo;s picks
-              </p>
-              <p className="font-serif text-sm text-[#5C524B] mt-0.5">
-                Votes sync across all six friends&rsquo; phones in real time.
-              </p>
-              {authError && (
-                <p className="font-serif text-xs text-[#C46B4D] mt-1.5">{authError}</p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              disabled={signingIn}
-              className="min-h-[44px] px-5 py-2.5 bg-[#2A2420] hover:bg-[#3D342E] text-[#FBF7F0] font-sans text-xs uppercase tracking-[0.16em] cursor-pointer shrink-0"
-            >
-              {signingIn ? 'Connecting...' : 'Sign in with Google'}
-            </button>
-          </div>
-        )}
-
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-7">
-          {/* Left: Voting Card */}
+          {/* Left: Voting Card tied to Selected Character */}
           <div className="lg:col-span-6 postcard-surface p-5 sm:p-6 space-y-5">
-            {/* Character Switcher */}
-            <div>
-              <p className="font-sans text-[10px] uppercase tracking-[0.18em] text-[#5C524B] mb-2">
-                Picking moods as
-              </p>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                {FRIENDS.map((friend) => {
-                  const isActive = friend.id === activeFriend.id;
-                  return (
-                    <button
-                      key={friend.id}
-                      type="button"
-                      onClick={() => setActiveFriendId(friend.id)}
-                      className={`min-h-[48px] py-2 px-1 flex flex-col items-center justify-center gap-1 border transition-colors cursor-pointer ${
-                        isActive
-                          ? 'bg-[#FFFDF8] border-[#C46B4D] shadow-xs'
-                          : 'bg-[#FBF7F0]/60 border-[#2A2420]/15 opacity-75 hover:opacity-100'
-                      }`}
-                    >
-                      <StorybookCharacterHead id={friend.id} size={26} />
-                      <span className="font-script text-sm text-[#2A2420] leading-none">
-                        {friend.name}
-                      </span>
-                    </button>
-                  );
-                })}
+            <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#2A2420]/12">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-full bg-[#FBF7F0] border border-[#C46B4D]/50 flex items-center justify-center shrink-0">
+                  <StorybookCharacterHead id={activeFriend.id} size={32} />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-sans text-[10px] uppercase tracking-[0.18em] text-[#5C524B]">
+                    Marking moods as
+                  </p>
+                  <p className="font-script text-2xl text-[#2A2420] leading-none mt-0.5 truncate">
+                    {activeFriend.name}
+                  </p>
+                </div>
               </div>
+
+              <button
+                type="button"
+                onClick={onRequestSwitchCharacter}
+                className="min-h-[38px] px-3 inline-flex items-center gap-1.5 font-sans text-[10px] uppercase tracking-[0.16em] text-[#5E8C9A] hover:text-[#C46B4D] border border-[#2A2420]/15 bg-[#FBF7F0] cursor-pointer shrink-0"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Switch Character</span>
+              </button>
             </div>
+
+            {saveError && (
+              <p role="alert" className="font-serif text-xs text-[#C46B4D]">
+                {saveError}
+              </p>
+            )}
 
             {/* 7 Multi-Select Mood Options */}
             <div className="space-y-2.5">
@@ -255,9 +230,9 @@ export const MoodPollSection: React.FC<MoodPollSectionProps> = ({
                   <button
                     key={opt.id}
                     type="button"
-                    disabled={saving || !currentUser}
+                    disabled={saving}
                     onClick={() => handleToggleMood(opt.id)}
-                    className={`w-full min-h-[52px] px-4 py-3 text-left border transition-all flex items-center justify-between gap-3 cursor-pointer disabled:opacity-60 ${
+                    className={`w-full min-h-[52px] px-4 py-3 text-left border transition-all flex items-center justify-between gap-3 cursor-pointer disabled:opacity-75 ${
                       selected
                         ? 'bg-[#FFFDF8] border-[#C46B4D] shadow-[0_6px_18px_rgba(196,107,77,0.12)]'
                         : 'bg-[#FBF7F0]/75 border-[#2A2420]/15 hover:border-[#2A2420]/35'
@@ -352,10 +327,15 @@ export const MoodPollSection: React.FC<MoodPollSectionProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {FRIENDS.map((friend) => {
                   const picks = votesByFriend[friend.id]?.moods || [];
+                  const isYou = friend.id === activeFriend.id;
                   return (
                     <div
                       key={friend.id}
-                      className="flex items-start gap-2.5 bg-[#FBF7F0]/80 border border-[#2A2420]/10 p-2.5"
+                      className={`flex items-start gap-2.5 border p-2.5 ${
+                        isYou
+                          ? 'bg-[#FFFDF8] border-[#C46B4D]/45'
+                          : 'bg-[#FBF7F0]/80 border-[#2A2420]/10'
+                      }`}
                     >
                       <div className="w-8 h-8 rounded-full bg-[#FFFDF8] border border-[#2A2420]/15 flex items-center justify-center shrink-0">
                         <StorybookCharacterHead id={friend.id} size={24} />
@@ -363,6 +343,7 @@ export const MoodPollSection: React.FC<MoodPollSectionProps> = ({
                       <div className="min-w-0">
                         <p className="font-script text-lg text-[#2A2420] leading-none">
                           {friend.name}
+                          {isYou ? ' (You)' : ''}
                         </p>
                         <p className="font-serif text-xs text-[#5C524B] mt-1 leading-snug">
                           {picks.length > 0

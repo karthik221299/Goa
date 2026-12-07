@@ -1,9 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
 import { useScroll } from 'motion/react';
 import { FRIENDS } from './data/tripData';
 import { FriendId } from './types';
-import { auth } from './utils/firebase';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Scene1Countdown } from './components/Scene1Countdown';
 import { Scene2TrainJourney } from './components/Scene2TrainJourney';
@@ -13,7 +11,6 @@ import { Scene5NorthGoa } from './components/Scene5NorthGoa';
 import { Scene6ReturnFinale } from './components/Scene6ReturnFinale';
 import { GoaMoodboardSection } from './components/GoaMoodboardSection';
 import { MoodPollSection } from './components/MoodPollSection';
-import { MemoryVaultSection } from './components/MemoryVaultSection';
 
 const SELECTED_FRIEND_KEY = 'goa_selected_friend_v1';
 
@@ -24,8 +21,6 @@ export default function App() {
   const { scrollYProgress } = useScroll();
   const [scrollPct, setScrollPct] = useState(0);
   const [invitationOpened, setInvitationOpened] = useState(false);
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
 
   const [selectedFriendId, setSelectedFriendId] = useState<FriendId | null>(() => {
     try {
@@ -45,14 +40,6 @@ export default function App() {
       return null;
     }
   });
-
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setCurrentUser(user);
-      setAuthReady(true);
-    });
-    return () => unsub();
-  }, []);
 
   useEffect(() => {
     return scrollYProgress.on('change', (v) => {
@@ -79,6 +66,11 @@ export default function App() {
     if (friend) {
       setWelcomeMessage(`Welcome aboard, ${friend.name}!`);
     }
+  };
+
+  const handleRequestSwitchCharacter = () => {
+    setIsPickingCharacter(true);
+    window.setTimeout(() => jumpToSection('scene-1'), 50);
   };
 
   const storyReady = invitationOpened && Boolean(selectedFriendId) && !isPickingCharacter;
@@ -119,20 +111,14 @@ export default function App() {
                 onReplay={() => jumpToSection('scene-1')}
                 onJumpToMoodboard={() => jumpToSection('moodboard')}
                 onJumpToMoodPoll={() => jumpToSection('mood-poll')}
-                onJumpToMemories={() => jumpToSection('memories')}
               />
 
               <GoaMoodboardSection />
 
-              <ErrorBoundary>
-                <MoodPollSection
-                  selectedFriendId={selectedFriendId}
-                  currentUser={currentUser}
-                  authReady={authReady}
-                />
-              </ErrorBoundary>
-
-              <MemoryVaultSection selectedFriendId={selectedFriendId} />
+              <MoodPollSection
+                selectedFriendId={selectedFriendId}
+                onRequestSwitchCharacter={handleRequestSwitchCharacter}
+              />
             </>
           )}
         </main>
@@ -157,14 +143,6 @@ export default function App() {
                 className="hover:text-[#2A2420] underline underline-offset-4 cursor-pointer"
               >
                 Mood Poll
-              </button>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={() => jumpToSection('memories')}
-                className="hover:text-[#2A2420] underline underline-offset-4 cursor-pointer"
-              >
-                Our Memories
               </button>
             </div>
           </footer>

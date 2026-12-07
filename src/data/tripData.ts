@@ -86,5 +86,4 @@ export const STORY_SCENES = [
   { id: 'scene-6', label: 'Jan 10 · Homeward', short: 'Return' },
   { id: 'moodboard', label: 'The Goa Moodboard', short: 'Moodboard' },
   { id: 'mood-poll', label: 'What Are We In The Mood For?', short: 'Mood Poll' },
-  { id: 'memories', label: 'Our Little Memories', short: 'Memories' },
 ];

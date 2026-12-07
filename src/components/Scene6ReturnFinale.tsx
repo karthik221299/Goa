@@ -7,14 +7,12 @@ interface Scene6ReturnFinaleProps {
   onReplay: () => void;
   onJumpToMoodboard: () => void;
   onJumpToMoodPoll: () => void;
-  onJumpToMemories: () => void;
 }
 
 export const Scene6ReturnFinale: React.FC<Scene6ReturnFinaleProps> = ({
   onReplay,
   onJumpToMoodboard,
   onJumpToMoodPoll,
-  onJumpToMemories,
 }) => {
   const containerRef = useRef<HTMLElement>(null);
   const prefersReducedMotion = useReducedMotion();
@@ -120,16 +118,6 @@ export const Scene6ReturnFinale: React.FC<Scene6ReturnFinaleProps> = ({
               className="min-h-[44px] inline-flex items-center text-[#C46B4D] hover:text-[#2A2420] underline underline-offset-4 cursor-pointer px-1"
             >
               Mood Poll
-            </button>
-
-            <span aria-hidden="true" className="text-[#2A2420]/25">·</span>
-
-            <button
-              type="button"
-              onClick={onJumpToMemories}
-              className="min-h-[44px] inline-flex items-center text-[#5E8C9A] hover:text-[#2A2420] underline underline-offset-4 cursor-pointer px-1"
-            >
-              Our Memories
             </button>
           </div>
         </div>

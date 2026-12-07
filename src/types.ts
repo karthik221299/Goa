@@ -25,18 +25,5 @@ export interface MoodVote {
   friendId: FriendId;
   friendName: string;
   moods: MoodOption[];
-  updatedByUid: string;
-  updatedAt?: unknown;
-}
-
-export interface GoaMemory {
-  id: string;
-  title: string;
-  caption: string;
-  author: string;
-  mediaType: 'image' | 'video';
-  dataUrl: string;
-  createdAt: string;
-  driveFileId?: string;
-  driveWebViewLink?: string;
+  updatedAt?: string;
 }
